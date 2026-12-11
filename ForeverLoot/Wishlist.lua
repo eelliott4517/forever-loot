@@ -162,6 +162,18 @@ local Wishlist = {
 -- Counts for the list's right column, worked out with its entries
 local counts = {}
 
+-- Your alts' wishlists, one entry each under your own (kept, so the open one stays open)
+local altEntries = {}
+local function AltEntry(alt)
+	local e = altEntries[alt.key]
+	if not e then
+		e = { key = "alt:" .. alt.key }
+		altEntries[alt.key] = e
+	end
+	e.name, e.alt = alt.name, alt
+	return e
+end
+
 function Wishlist.Entries()
 	local groups = Gather()
 	wipe(counts)
@@ -171,11 +183,55 @@ function Wishlist.Entries()
 		list[#list + 1] = g.entry
 		counts[g.entry] = #g.rows
 	end
+	for _, alt in ipairs(ns.Wishlist.Alts()) do
+		local e = AltEntry(alt)
+		list[#list + 1] = e
+		local n = 0
+		for _ in pairs(alt.wishlist) do n = n + 1 end
+		counts[e] = n
+	end
 	return list
+end
+
+-- Where an alt's item comes from, for its row: a boss first, then trash, a quest or a craft
+local function SourceOf(itemID)
+	local best
+	for _, s in ipairs(ns.SourcesOf(itemID)) do
+		if s.kind == "boss" then return BossSource(s.instance, s.boss) end
+		best = best or s
+	end
+	if not best then return nil, nil end
+	if best.kind == "quest" then
+		return "Quest reward", "Reward from the quest " .. best.quest.name .. " in " .. best.instance.name .. "."
+	elseif best.kind == "craft" then
+		return best.profession.name, "Made with " .. best.profession.name .. "."
+	end
+	return BossSource(best.instance, best.boss)
+end
+
+local function ClassText(alt)
+	local class = alt.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[alt.class]
+		or (alt.class and (alt.class:sub(1, 1) .. alt.class:sub(2):lower())) or nil
+	if alt.level and class then return "Level " .. alt.level .. " " .. class end
+	return class or ""
+end
+
+local function RenderAlt(ui, e)
+	local alt = e.alt
+	local rows = {}
+	for itemID in pairs(alt.wishlist) do
+		local source, from = SourceOf(itemID)
+		if alt.owned[itemID] then from = (from and (from .. " ") or "") .. alt.name .. " has it." end
+		rows[#rows + 1] = { itemID = itemID, source = source or (alt.owned[itemID] and "Has it") or "", from = from }
+	end
+	table.sort(rows, function(a, b) return (ns.ItemDisplay(a.itemID)) < (ns.ItemDisplay(b.itemID)) end)
+	if ui:AddSection("w:" .. e.key, alt.name .. "'s wishlist", Count(#rows, "item")) then return end
+	for _, row in ipairs(rows) do ui:AddEntry("item", ITEM_H, row) end
 end
 
 -- The red bar marks dungeons for your level and professions you know, like the other tabs
 function Wishlist.RowInfo(entry)
+	if entry.alt then return entry.name, counts[entry] or 0, "", false end
 	local marker = false
 	if entry.minLevel then
 		local level = UnitLevel("player") or 0
@@ -188,6 +244,7 @@ end
 
 -- Under its name: how many wanted items come from there
 function Wishlist.RowSub(entry)
+	if entry.alt then return "Alt   ·   " .. Count(counts[entry] or 0, "item") end
 	return Count(counts[entry] or 0, "item")
 end
 
@@ -204,6 +261,21 @@ function Wishlist.Remember()
 end
 
 function Wishlist.ShowHeader(ui, h, entry)
+	if entry.alt then
+		local alt, have, total = entry.alt, 0, 0
+		for itemID in pairs(alt.wishlist) do
+			total = total + 1
+			if alt.owned[itemID] then have = have + 1 end
+		end
+		h.name:SetText(alt.name .. "'s wishlist")
+		local parts = { Count(total, "item"), have .. " owned" }
+		local class = ClassText(alt)
+		if class ~= "" then table.insert(parts, 1, class) end
+		h.meta:SetText(table.concat(parts, "   ·   "))
+		h.about = "Your alt's wishlist, as it was when you last played " .. alt.name .. ". Right-click an item to " ..
+			"put it on this character's wishlist too. Owned: in " .. alt.name .. "'s bags, bank or worn."
+		return
+	end
 	local groups = Gather()
 	if entry == EVERYTHING then
 		h.name:SetText("Wishlist")
@@ -229,6 +301,7 @@ function Wishlist.ShowHeader(ui, h, entry)
 end
 
 function Wishlist.Render(ui, entry)
+	if entry.alt then return RenderAlt(ui, entry) end
 	local shown = 0
 	for _, g in ipairs(Gather()) do
 		if entry == EVERYTHING or g.entry == entry then
@@ -277,12 +350,24 @@ events:RegisterEvent("LOOT_OPENED")
 for _, event in ipairs({ "START_LOOT_ROLL", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
 	pcall(events.RegisterEvent, events, event)
 end
+local mirrorPending = false
 events:SetScript("OnEvent", function(_, event, arg1)
 	if event == "LOOT_OPENED" then
 		for slot = 1, GetNumLootItems() do Alert(GetLootSlotLink(slot), "is in the loot") end
+		return
 	elseif event == "START_LOOT_ROLL" then
 		Alert(GetLootRollItemLink and GetLootRollItemLink(arg1), "is up for a roll")
-	elseif UI.mode == "wishlist" and UI.frame and UI.frame:IsShown() and not pending then
+		return
+	end
+	-- Bags or gear changed: what this character owns, for its alts to see
+	if not mirrorPending then
+		mirrorPending = true
+		C_Timer.After(1, function()
+			mirrorPending = false
+			ns.Wishlist.Mirror()
+		end)
+	end
+	if UI.mode == "wishlist" and UI.frame and UI.frame:IsShown() and not pending then
 		-- Bags or gear changed: repaint Owned once things settle
 		pending = true
 		C_Timer.After(0.5, function()

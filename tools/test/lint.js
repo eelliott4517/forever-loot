@@ -24,6 +24,9 @@ const KNOWN = new Set(`
   GetQuestGreenRange QuestDifficultyColors StaticPopupDialogs StaticPopup_Show CLOSE
   C_QuestLog UnitRace C_Map UiMapPoint C_SuperTrack TomTom C_Reputation FACTION_STANDING_LABEL
   UnitExists UnitIsPlayer UnitName CLASS_ICON_TCOORDS
+  GetRealmName RAID_CLASS_COLORS LOCALIZED_CLASS_NAMES_MALE GetInventoryItemLink PawnShouldItemLinkHaveUpgradeArrow
+  C_AddOns GetAddOnMetadata date C_ChatInfo IsInGroup IsInRaid GetNumGroupMembers Ambiguate
+  LE_PARTY_CATEGORY_INSTANCE LE_PARTY_CATEGORY_HOME
   ipairs pairs type tostring tonumber select math table string next error pcall
 `.split(/\s+/).filter(Boolean));
 

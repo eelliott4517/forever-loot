@@ -8,6 +8,7 @@ common-icon-redx 25 25
 Waypoint-MapPin-Untracked 30 30
 Waypoint-MapPin-Tracked 30 30
 auctionhouse-icon-favorite 40 36
+bags-greenarrow 20 22
 # Rep Planner's and Trainer Locator's look, from the character window and the Reputation tab: the
 # backdrop, the scroll lines, the list plate with its plus and minus, the campaign log's plus and
 # minus boxes, the hover line; and the tabs under the window

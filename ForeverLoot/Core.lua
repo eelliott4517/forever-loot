@@ -443,8 +443,13 @@ end
 local defaults = {
 	minimap = { angle = 215, hide = false },
 	learned = {},
+	kills = {}, -- [instance key][boss key] = how many times you've killed it (Learn.lua)
 	bossLevels = {}, -- [boss name] = level, for bosses Art.lua has no level for (Learn.lua)
 	tooltip = true, -- "Drops from" lines on item tooltips
+	-- Every character's wishlist, so alts see each other's: [Name-Realm] = { class, level,
+	-- wishlist = { [itemID] = true }, owned = { [itemID] = true } (of those), updated }
+	chars = {},
+	sync = true, -- send your wishlist to your group, and show theirs (Group.lua)
 }
 
 -- Per character (SavedVariablesPerCharacter), since each character chases its own gear
@@ -482,12 +487,11 @@ end
 -- Adds or removes an item; returns true when it's now on the list
 function Wishlist.Toggle(itemID)
 	local items = Wishlist.Items()
-	if items[itemID] then
-		items[itemID] = nil
-		return false
-	end
-	items[itemID] = { added = time() }
-	return true
+	local wanted = not items[itemID]
+	items[itemID] = wanted and { added = time() } or nil
+	Wishlist.Mirror()
+	if ns.Group then ns.Group.ListChanged() end
+	return wanted
 end
 
 function Wishlist.Count()
@@ -500,6 +504,67 @@ end
 function Wishlist.IsOwned(itemID)
 	if ns.GetItemCount and (ns.GetItemCount(itemID, true) or 0) > 0 then return true end
 	return ns.IsEquippedItem and ns.IsEquippedItem(itemID) and true or false
+end
+
+-- This character's key in ForeverLootDB.chars ("Name-Realm"), once the game says who you are
+function ns.CharKey()
+	if ns.charKey then return ns.charKey end
+	local name = UnitName and Plain(UnitName("player"))
+	local realm = GetRealmName and Plain(GetRealmName())
+	if type(name) == "string" and name ~= "" then
+		ns.charKey = name .. "-" .. (type(realm) == "string" and realm:gsub("%s", "") or "")
+		ns.charName = name
+	end
+	return ns.charKey
+end
+
+-- Copies this character's wishlist (and which of it it owns) to the account-wide list
+function Wishlist.Mirror()
+	local key = ns.db and ns.CharKey()
+	if not key then return end
+	local me = ns.db.chars[key]
+	if not me then
+		me = {}
+		ns.db.chars[key] = me
+	end
+	me.class = UnitClass and Plain(select(2, UnitClass("player"))) or me.class
+	me.level = UnitLevel and Plain(UnitLevel("player")) or me.level
+	me.wishlist, me.owned = {}, {}
+	for itemID in pairs(Wishlist.Items()) do
+		me.wishlist[itemID] = true
+		if Wishlist.IsOwned(itemID) then me.owned[itemID] = true end
+	end
+	me.updated = time()
+end
+
+-- Your other characters, A to Z, as { key, name, class, level, wishlist, owned }; only the ones
+-- with something on their wishlist
+function Wishlist.Alts()
+	local out, mine = {}, ns.CharKey()
+	for key, c in pairs(ns.db and ns.db.chars or {}) do
+		if key ~= mine and type(c.wishlist) == "table" and next(c.wishlist) then
+			out[#out + 1] = { key = key, name = key:match("^([^-]+)") or key, class = c.class, level = c.level,
+				wishlist = c.wishlist, owned = c.owned or {} }
+		end
+	end
+	table.sort(out, function(a, b) return a.key < b.key end)
+	return out
+end
+
+-- Your other characters that want an item: { { name, class, owned }, ... }
+function Wishlist.AltsWanting(itemID)
+	local out = {}
+	for _, alt in ipairs(Wishlist.Alts()) do
+		if alt.wishlist[itemID] then out[#out + 1] = { name = alt.name, class = alt.class, owned = alt.owned[itemID] } end
+	end
+	return out
+end
+
+-- A name in its class color, for tooltips and chat
+function ns.ClassName(name, class)
+	local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+	if color and color.colorStr then return "|c" .. color.colorStr .. name .. "|r" end
+	return name
 end
 
 ----------------------------------------------------------------------
@@ -594,7 +659,9 @@ function ns:PrintHelp()
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl tooltip") .. "  turn the \"drops from\" lines on item tooltips on or off")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl minimap") .. "  show or hide the minimap button")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl reset") .. "  reset window and button positions")
-	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl forget") .. "  clear drops recorded from your own loot")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl export") .. "  copy the kills and drops you've recorded, to share them")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl sync") .. "  send your wishlist to your group again; " .. ns.Colorize(C.white, "/fl sync off") .. " keeps it private")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl forget") .. "  clear the drops and kills recorded from your own loot")
 end
 
 SLASH_FOREVERLOOT1 = "/fl"
@@ -619,8 +686,19 @@ SlashCmdList.FOREVERLOOT = function(msg)
 		ns:Print("positions reset.")
 	elseif msg == "forget" then
 		wipe(ns.db.learned)
+		wipe(ns.db.kills)
 		ns.UI:Refresh()
-		ns:Print("recorded drops cleared.")
+		ns:Print("recorded drops and kills cleared.")
+	elseif msg == "export" then
+		ns.Learn.ShowExport()
+	elseif msg == "sync" or msg == "sync on" then
+		ns.db.sync = true
+		ns.Group.Broadcast(true)
+	elseif msg == "sync off" then
+		ns.db.sync = false
+		wipe(ns.Group.members)
+		ns.UI:Refresh()
+		ns:Print("group sync is off: your wishlist stays private, and the group's isn't shown. Type /fl sync on to turn it back on.")
 	elseif msg == "dungeons" or msg == "dungeon" then
 		ns.UI:ShowMode("dungeons")
 	elseif msg == "raids" or msg == "raid" then
@@ -663,5 +741,6 @@ boot:SetScript("OnEvent", function(self, event, arg1)
 	elseif event == "PLAYER_LOGIN" then
 		CreateMinimapButton()
 		ns.Learn:Init()
+		Wishlist.Mirror()
 	end
 end)

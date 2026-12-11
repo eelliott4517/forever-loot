@@ -2063,6 +2063,401 @@ MOCK.race = { "Human", "Human", 1 }
 UI:Hide()
 end
 
+---------------------------------------------------------------- 1.14.0: upgrades
+;(function()
+local K, Spec = ns.UIKit, ns.Spec
+local function has(e, text)
+	for _, l in ipairs(e[7] or {}) do if l:find(text, 1, true) then return true end end
+	return false
+end
+local function req(e)
+	for _, l in ipairs(e[7] or {}) do
+		local n = l:match("^Requires Level (%d+)")
+		if n then return tonumber(n) end
+	end
+end
+-- the lowest item id that matches, so the picks don't depend on table order
+local function find(pred)
+	local best
+	for id, e in pairs(ns.Items) do
+		if (not best or id < best) and pred(e, id) then best = id end
+	end
+	return best
+end
+
+-- Stats come from the bundled lines
+local strCrit = find(function(e) return e[3] == "Plate Waist" and has(e, "Strength") and has(e, "critical strike by") and not e[8] end)
+local s = strCrit and Spec.StatsOf(strCrit)
+check(s and s.equip.crit and s.core.str, "a Strength plate belt with crit reads as Strength and crit", strCrit)
+local healRobe = find(function(e) return e[3] == "Cloth Chest" and has(e, "Intellect") and has(e, "healing done by")
+	and not has(e, "damage and healing") end)
+s = healRobe and Spec.StatsOf(healRobe)
+check(s and s.equip.heal and not s.equip.sp and s.core.int, "a +healing robe reads as healing", healRobe)
+local spRobe = find(function(e) return e[3] == "Cloth Chest" and has(e, "damage and healing done by magical") end)
+check(spRobe and Spec.StatsOf(spRobe).equip.sp, "a robe with damage and healing reads as spell power", spRobe)
+local mixedHeal = find(function(e) return has(e, "healing done by up to") and has(e, "and damage done by up to") end)
+check(mixedHeal and Spec.StatsOf(mixedHeal).equip.heal and not Spec.StatsOf(mixedHeal).equip.sp,
+	"healing with a little damage is a healer's stat", mixedHeal)
+local undead = find(function(e) return has(e, "Attack Power against Undead") and not has(e, "Equip: +") end)
+undead = undead or find(function(e) return has(e, "Attack Power against Undead") end)
+check(undead and not Spec.StatsOf(undead).equip.ap, "Attack Power against Undead isn't Attack Power", undead)
+local staOnly = find(function(e) return e[3]:match("^Plate ") and has(e, "Stamina") and not has(e, "Strength")
+	and not has(e, "Agility") and not has(e, "Intellect") and not has(e, "Spirit") and not has(e, "Equip:") and not e[8] end)
+check(staOnly and not next(Spec.StatsOf(staOnly).equip) and not next(Spec.StatsOf(staOnly).core), "Stamina alone is no one's stat", staOnly)
+
+-- Which specs want what
+local saved = { class = MOCK.classFile, level = MOCK.level, spec = ns.char.filters.spec, my = ns.char.filters.myClass }
+MOCK.classFile = "PALADIN"
+ns.char.filters.spec = "holy"
+local holy = Spec.Current()
+check(holy and holy.name == "Holy", "the picked spec is the class's own")
+check(not Spec.Fits(strCrit, holy), "a Holy paladin skips Strength plate with crit")
+local intPlate = find(function(e) return e[3]:match("^Plate ") and has(e, "Intellect") and not has(e, "Equip:") and not e[8] end)
+check(intPlate and Spec.Fits(intPlate, holy), "and keeps plate with Intellect", intPlate)
+check(Spec.Fits(staOnly, holy) and Spec.Fits(healRobe, holy), "Stamina-only gear and healing gear stay")
+ns.char.filters.spec = "retribution"
+check(Spec.Fits(strCrit, Spec.Current()) and not Spec.Fits(healRobe, Spec.Current()), "Retribution flips that")
+MOCK.classFile = "PRIEST"
+ns.char.filters.spec = "shadow"
+check(not Spec.Fits(healRobe, Spec.Current()) and Spec.Fits(spRobe, Spec.Current()), "a Shadow priest skips +healing robes, keeps spell power")
+MOCK.classFile = "MAGE"
+check(Spec.Current() == nil, "another class's spec doesn't carry over")
+local names = {}
+for _, sp in ipairs(Spec.ForClass("DRUID")) do names[#names + 1] = sp.name end
+check(table.concat(names, ",") == "Balance,Feral,Restoration", "each class has its three specs", table.concat(names, ","))
+
+-- The armor you'd wear by the item's level, or yours
+MOCK.classFile = "WARRIOR"
+ns.char.filters.spec, ns.char.filters.myClass = nil, true
+local mail45 = find(function(e) local r = req(e); return e[3]:match("^Mail ") and r and r >= 45 and not e[8] and e[4] ~= 2 end)
+local mail30 = find(function(e) local r = req(e); return e[3]:match("^Mail ") and r and r >= 25 and r < 38 and not e[8] end)
+local plate40 = find(function(e) local r = req(e); return e[3]:match("^Plate ") and r and r >= 40 and r < 50 and not e[8] end)
+local leather30 = find(function(e) local r = req(e); return e[3]:match("^Leather ") and r and r >= 25 and r < 38 and not e[8] end)
+MOCK.level = 25
+check(K.Visible(mail30) and K.Visible(plate40) and not K.Visible(mail45) and not K.Visible(leather30),
+	"a level 25 warrior sees mail for now and plate for 40 on, not mail for after 40", (mail30 or "?") .. " " .. (plate40 or "?") .. " " .. (mail45 or "?"))
+MOCK.level = 60
+check(not K.Visible(mail30) and K.Visible(plate40), "a level 60 warrior sees plate, not mail")
+MOCK.classFile = "HUNTER"
+MOCK.level = 30
+check(K.Visible(leather30) and K.Visible(mail45) and not K.Visible(plate40), "a level 30 hunter sees leather now and mail for later")
+ns.char.filters.myClass = false
+check(K.Visible(mail30) and K.Visible(plate40), "with My class off, everything shows")
+MOCK.level = 60
+K.PlayerClass()
+check(K.ClassFilterText():find("mail armor from level 40, leather before it", 1, true), "the filter's tooltip says when the armor changes",
+	K.ClassFilterText())
+
+-- The spec dropdown
+MOCK.classFile = "WARRIOR"
+SlashCmdList.FOREVERLOOT("raids")
+local mc = ns.DungeonByKey.MC
+UI:Select(mc)
+check(UI.specButton:IsShown() and UI.specButton.Text:GetText() == "Any spec", "a spec dropdown sits with the loot filters")
+local opts = {}
+for _, e in ipairs(UI.specButton:MockOptions()) do if e.kind == "radio" then opts[#opts + 1] = e.text end end
+check(table.concat(opts, ",") == "Any spec,Arms,Fury,Protection", "it offers your class's specs", table.concat(opts, ","))
+openAll()
+local all = #entries("item")
+UI.specButton:MockPick("Fury")
+check(ns.char.filters.spec == "fury" and ns.char.filters.myClass and UI.toggles.myClass:GetChecked() and UI.specButton.Text:GetText() == "Fury",
+	"picking a spec turns My class on")
+openAll()
+local fury = #entries("item")
+for _, e in ipairs(entries("item")) do
+	if not Spec.Fits(e.data.itemID, Spec.Current()) then fury = -1 break end
+end
+check(fury > 0 and fury < all, "and the raid shows only Fury's gear", fury .. " of " .. all)
+UI.specButton:MockPick("Any spec")
+check(ns.char.filters.spec == nil and ns.char.filters.myClass, "Any spec keeps My class")
+UI.toggles.myClass:Click()
+tab("professions"):Click()
+check(not UI.specButton:IsShown(), "no spec dropdown on Professions")
+
+-- Pawn's arrow, for an upgrade it vouches for
+tab("raids"):Click()
+UI:Select(mc)
+openAll()
+local first = painted("item")[1]
+local itemID = first.itemID
+MOCK.itemInfo[itemID] = { "Pawn Pick", "|cffa335ee|Hitem:" .. itemID .. "::::::::|h[Pawn Pick]|h|r", 4 }
+PawnShouldItemLinkHaveUpgradeArrow = function(link, checkLevel)
+	MOCK.pawnCheckLevel = checkLevel
+	return link:find("item:" .. itemID .. ":", 1, true) ~= nil
+end
+UI:Refresh()
+local arrows = 0
+for _, r in ipairs(painted("item")) do if r.upgrade:IsShown() then arrows = arrows + 1 end end
+check(first.upgrade:IsShown() and arrows == 1 and MOCK.pawnCheckLevel == true, "Pawn's green arrow marks its upgrade", arrows)
+check(first.upgrade:GetAtlas() == "bags-greenarrow", "drawn with the bags' arrow")
+PawnShouldItemLinkHaveUpgradeArrow = function() error("Pawn broke") end
+UI:Refresh()
+check(not first.upgrade:IsShown(), "a Pawn error just leaves the arrow off")
+PawnShouldItemLinkHaveUpgradeArrow = nil
+MOCK.itemInfo[itemID] = nil
+UI:Refresh()
+
+-- Shift shows what you wear: the game compares for items it has, the lines say it for the rest
+MOCK.worn = { [6] = "|cff0070dd|Hitem:1001::::::::|h[Old Belt]|h|r", [11] = "|cff1eff00|Hitem:1002::::::::|h[Ring A]|h|r",
+	[12] = "|cff1eff00|Hitem:1003::::::::|h[Ring B]|h|r" }
+MOCK.shift = false
+check(#K.CompareNotes(strCrit) == 0, "without Shift, no compare lines")
+MOCK.shift = true
+local n = K.CompareNotes(strCrit)
+check(n[1] and n[1][1]:find("[Old Belt]", 1, true), "with Shift, the belt you wear", n[1] and n[1][1])
+local ring = find(function(e) return e[3] == "Finger" end)
+n = K.CompareNotes(ring)
+check(n[1] and n[1][1]:find("[Ring A]", 1, true) and n[1][1]:find("[Ring B]", 1, true), "both rings for a ring")
+local cloak = find(function(e) return e[3]:match("Back$") end)
+check(K.CompareNotes(cloak)[1][1] == "You wear nothing there.", "an empty slot says so")
+local recipe = find(function(e) return e[3] == "" end)
+check(#K.CompareNotes(recipe) == 0, "nothing to compare for what you don't wear")
+MOCK.shift = false
+-- pressing Shift over a row redraws its tooltip
+local row = painted("item")[1]
+row:GetScript("OnEnter")(row)
+check(not MOCK.TooltipText():find("You wear", 1, true), "no compare line before Shift")
+local w = MOCK.worn
+local slot = K.SearchInfo(row.itemID).slot
+local ids = { head = 1, neck = 2, shoulder = 3, chest = 5, waist = 6, legs = 7, feet = 8, wrist = 9, hands = 10, finger = 11,
+	trinket = 13, back = 15, onehand = 16, twohand = 16, offhand = 17, shield = 17, ranged = 18, relic = 18 }
+if ids[slot] then w[ids[slot]] = "|cff0070dd|Hitem:1004::::::::|h[Worn Thing]|h|r" end
+MOCK.shift = true
+MOCK.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+check(not ids[slot] or MOCK.TooltipText():find("[Worn Thing]", 1, true), "pressing Shift over a row shows what you wear", slot)
+MOCK.shift = false
+MOCK.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+check(not MOCK.TooltipText():find("You wear", 1, true), "letting go takes it away")
+row:GetScript("OnLeave")(row)
+MOCK.worn = {}
+
+MOCK.classFile, MOCK.level = saved.class, saved.level
+ns.char.filters.spec, ns.char.filters.myClass = saved.spec, saved.my
+UI:Hide()
+end)()
+
+---------------------------------------------------------------- 1.14.0: kills, drop rates and /fl export
+;(function()
+local dm = ns.DungeonByKey.DM
+local boss
+for _, b in ipairs(dm.bosses) do
+	if b.npc and b.npc[1] and not b.trash and #b.loot > 0 then boss = b end
+end
+local itemID = boss.loot[1]
+wipe(ns.db.kills)
+wipe(ns.db.learned)
+MOCK.instance = { dm.name, "party", 1, "", 5, 0, false, 36 }
+MOCK.Fire("ENCOUNTER_END", 1, boss.name, 1, 5, 1)
+check(ns.Learn.Kills(dm, boss) == 1, "a boss's encounter ending counts a kill")
+check(ns.Learn.DropText(dm, boss, itemID) == "You haven't seen it drop in your 1 kill.", "a drop you haven't seen says so",
+	ns.Learn.DropText(dm, boss, itemID))
+-- looting the corpse right after: the same kill, and the drop is recorded
+MOCK.lootSources = {}
+MOCK.units.target = { guid = "Creature-0-1-2-3-" .. boss.npc[1] .. "-0000000101", name = boss.name, level = 20 }
+MOCK.loot = { "|cff0070dd|Hitem:" .. itemID .. "::::::::|h[Drop]|h|r" }
+MOCK.Fire("LOOT_OPENED")
+check(ns.Learn.Kills(dm, boss) == 1 and ns.Learn.Looted(dm, boss, itemID) == 1, "looting its corpse isn't a second kill")
+check(ns.Learn.DropText(dm, boss, itemID) == "You've seen it drop 1 time in 1 kill (1 in 1).", "1 in 1", ns.Learn.DropText(dm, boss, itemID))
+MOCK.Fire("LOOT_OPENED")
+check(ns.Learn.Kills(dm, boss) == 1 and ns.Learn.Looted(dm, boss, itemID) == 1, "opening the same corpse again counts nothing")
+-- a later run, without an encounter event: the corpse alone counts, with nothing good on it
+MOCK.clock = MOCK.clock + 3600
+MOCK.units.target = nil
+MOCK.units.mouseover = { guid = "Creature-0-1-2-3-" .. boss.npc[1] .. "-0000000102", name = boss.name, level = 20 }
+MOCK.loot = {}
+MOCK.Fire("LOOT_OPENED")
+check(ns.Learn.Kills(dm, boss) == 2, "a corpse under the mouse counts when nothing is targeted")
+MOCK.clock = MOCK.clock + 3600
+MOCK.units.mouseover = { guid = "Creature-0-1-2-3-" .. boss.npc[1] .. "-0000000103", name = boss.name, level = 20 }
+MOCK.Fire("LOOT_OPENED")
+check(ns.Learn.DropText(dm, boss, itemID) == "You've seen it drop 1 time in 3 kills (1 in 3).", "1 in 3", ns.Learn.DropText(dm, boss, itemID))
+MOCK.units.mouseover = nil
+-- a secret encounter name is skipped
+MOCK.Fire("ENCOUNTER_END", 1, MOCK.Secret(), 1, 5, 1)
+check(ns.Learn.Kills(dm, boss) == 3, "a secret encounter name is skipped")
+-- the item's tooltip says it
+SlashCmdList.FOREVERLOOT("dungeons")
+UI:Select(dm)
+openAll()
+local row
+for _, e in ipairs(entries("item")) do if e.data.itemID == itemID and e.data.boss == boss then row = e end end
+check(row ~= nil, "the drop's row knows its boss")
+UI.loot:ScrollTo(row.y)
+local w
+for _, r in ipairs(painted("item")) do if r.entry == row.data then w = r end end
+w:GetScript("OnEnter")(w)
+check(MOCK.TooltipText():find("1 time in 3 kills (1 in 3)", 1, true), "its tooltip has your drop rate")
+w:GetScript("OnLeave")(w)
+
+-- /fl export
+local text, bosses, kills = ns.Learn.Export()
+local key = ns.Normalize(boss.name)
+check(text:find("^FL1;") and text:find(";DM:" .. key .. "=3:" .. itemID .. "x1", 1, true) and bosses >= 1 and kills >= 3,
+	"the export has the boss's kills and drops", text)
+SlashCmdList.FOREVERLOOT("export")
+local box = MOCK.popup and MOCK.popup:GetEditBox()
+check(MOCK.popup.which == "FOREVERLOOT_EXPORT" and box:GetText() == text and box:GetMaxLetters() == 0, "/fl export opens it ready to copy")
+check(MOCK.popup.text:find(bosses .. " boss", 1, true) and MOCK.popup.text:find("github.com/eelliott4517/forever-loot", 1, true),
+	"and says what's in it and where it goes", MOCK.popup.text)
+box._text = "oops"
+StaticPopupDialogs.FOREVERLOOT_EXPORT.EditBoxOnTextChanged(box, MOCK.popup.data)
+check(box:GetText() == text, "typing can't change it")
+StaticPopupDialogs.FOREVERLOOT_EXPORT.OnHide(MOCK.popup, MOCK.popup.data)
+check(box:GetMaxLetters() == 255, "closing it gives the shared edit box its limit back")
+SlashCmdList.FOREVERLOOT("forget")
+check(next(ns.db.kills) == nil and next(ns.db.learned) == nil, "/fl forget clears kills too")
+SlashCmdList.FOREVERLOOT("export")
+check(MOCK.chat[#MOCK.chat]:find("nothing recorded yet", 1, true), "with nothing recorded, export says so")
+MOCK.instance = { "Elwynn Forest", "none", 0, "", 0, 0, false, 0 }
+MOCK.loot = {}
+UI:Hide()
+end)()
+
+---------------------------------------------------------------- 1.14.0: alts and group sync
+;(function()
+local Group = ns.Group
+check(ns.CharKey() == "Tester-MockRealm", "a character is Name-Realm", ns.CharKey())
+local a, b, c = ns.Dungeons[3].bosses[1].loot[1], ns.Dungeons[4].bosses[1].loot[1], ns.Dungeons[5].bosses[1].loot[1]
+wipe(ns.char.wishlist)
+ns.Wishlist.Toggle(a)
+local me = ns.db.chars["Tester-MockRealm"]
+check(me and me.wishlist[a] and me.class == "ROGUE" and me.level == 25, "the wishlist is copied account-wide")
+ns.Wishlist.Toggle(a)
+check(not next(me.wishlist), "and so is taking things off")
+-- an alt's list
+ns.db.chars["Altmage-MockRealm"] = { class = "MAGE", level = 60, wishlist = { [b] = true, [c] = true }, owned = { [c] = true } }
+check(#ns.Wishlist.Alts() == 1 and ns.Wishlist.AltsWanting(b)[1].name == "Altmage" and ns.Wishlist.AltsWanting(c)[1].owned,
+	"alts and what they want")
+GameTooltip:SetOwner(UIParent)
+GameTooltip:SetItemByID(b)
+check(MOCK.TooltipText():find("Your alts want it | |cff3fc7ebAltmage|r", 1, true), "item tooltips name the alt who wants it", MOCK.TooltipText())
+GameTooltip:SetItemByID(c)
+check(MOCK.TooltipText():find("Altmage|r (has it)", 1, true), "and say when it has it")
+GameTooltip:Hide()
+SlashCmdList.FOREVERLOOT("wishlist")
+local altRow
+for _, r in ipairs(listRows()) do if r.entry and r.entry.alt then altRow = r end end
+check(altRow and altRow.entry.name == "Altmage" and altRow.sub:GetText():find("Alt", 1, true), "the Wishlist tab lists the alt")
+UI:Select(altRow.entry)
+check(UI.header.name:GetText() == "Altmage's wishlist" and UI.header.meta:GetText():find("Level 60 Mage", 1, true)
+	and UI.header.meta:GetText():find("1 owned", 1, true), "with its own heading", UI.header.meta:GetText())
+openAll()
+check(#entries("item") == 2, "and its items", #entries("item"))
+local owned
+for _, e in ipairs(entries("item")) do if e.data.itemID == c then owned = e.data end end
+check(owned and owned.from:find("Altmage has it.", 1, true), "an item it has says so")
+UI:Hide()
+
+-- Group sync: joining asks for everyone's list and sends yours
+MOCK.sent = {}
+ns.char.wishlist[a] = { added = 1 }
+MOCK.inGroup, MOCK.groupSize = true, 2
+MOCK.units.party1 = { name = "Bob", guid = "Player-1-0B0B" }
+MOCK.Fire("GROUP_ROSTER_UPDATE")
+for _ = 1, 10 do MOCK.RunTimers() end
+check(MOCK.sent[1] and MOCK.sent[1][1] == "ForeverLoot" and MOCK.sent[1][2] == "R1" and MOCK.sent[1][3] == "PARTY", "joining a group asks for lists")
+local mine = MOCK.sent[2] and MOCK.sent[2][2] or ""
+local ids = mine:match("^W1:ROGUE:1/1:(.*)$")
+check(ids and tonumber(ids, 36) == a, "and sends yours", mine)
+-- Bob's arrives
+MOCK.Fire("CHAT_MSG_ADDON", "ForeverLoot", "W1:PALADIN:1/1:" .. ids .. "," .. "zz", "PARTY", "Bob-MockRealm")
+local wb = Group.WantedBy(a)
+check(#wb == 1 and wb[1].name == "Bob" and wb[1].class == "PALADIN" and Group.WantedBy(tonumber("zz", 36))[1], "Bob's list arrives")
+GameTooltip:SetOwner(UIParent)
+GameTooltip:SetItemByID(a)
+check(MOCK.TooltipText():find("Your group wants it | |cfff48cbaBob|r", 1, true), "item tooltips say Bob wants it")
+GameTooltip:Hide()
+-- at a roll and in the loot window
+MOCK.chat = {}
+MOCK.rolls[7] = "|cff0070dd|Hitem:" .. a .. "::::::::|h[Wanted]|h|r"
+MOCK.Fire("START_LOOT_ROLL", 7)
+local said
+for _, l in ipairs(MOCK.chat) do if l:find("is up for a roll. On the wishlist of |cfff48cbaBob|r.", 1, true) then said = true end end
+check(said, "a roll for it names Bob", MOCK.chat[#MOCK.chat])
+MOCK.chat = {}
+MOCK.loot = { MOCK.rolls[7] }
+MOCK.Fire("LOOT_OPENED")
+said = nil
+for _, l in ipairs(MOCK.chat) do if l:find("is in the loot. On the wishlist of", 1, true) then said = true end end
+check(said, "so does the loot window")
+MOCK.loot = {}
+-- your own messages, other prefixes and secret payloads are ignored
+Group.OnMessage("ForeverLoot", "W1:ROGUE:1/1:" .. ids, "PARTY", "Tester-MockRealm")
+Group.OnMessage("Other", "W1:ROGUE:1/1:" .. ids, "PARTY", "Carl-MockRealm")
+Group.OnMessage("ForeverLoot", MOCK.Secret(), "PARTY", "Dana-MockRealm")
+Group.OnMessage("ForeverLoot", "W1:ROGUE:1/1:" .. ids, "PARTY", MOCK.Secret())
+check(Group.members.Tester == nil and Group.members.Carl == nil and Group.members.Dana == nil, "own, foreign and secret messages are ignored")
+-- a long list goes out in parts and comes back whole
+local many = {}
+for i = 1, 100 do many[i] = 200000 + i * 37 end
+local parts = Group.Encode(many, "MAGE")
+local fits = true
+for _, p in ipairs(parts) do if #p > 255 then fits = false end end
+check(#parts == 3 and fits and parts[3]:find("^W1:MAGE:3/3:"), "100 items go out in three messages", #parts)
+Group.OnMessage("ForeverLoot", parts[2], "PARTY", "Erin-OtherRealm")
+check(Group.members["Erin-OtherRealm"] == nil, "a list missing its first part waits")
+for _, p in ipairs(parts) do Group.OnMessage("ForeverLoot", p, "PARTY", "Erin-OtherRealm") end
+local got = Group.members["Erin-OtherRealm"]
+local all = got ~= nil
+for _, id in ipairs(many) do if not (got and got.items[id]) then all = false end end
+check(all, "the parts make the whole list, from another realm too")
+-- someone asks: we send ours again
+MOCK.sent = {}
+Group.OnMessage("ForeverLoot", "R1", "PARTY", "Bob-MockRealm")
+for _ = 1, 10 do MOCK.RunTimers() end
+check(MOCK.sent[1] and MOCK.sent[1][2]:find("^W1:ROGUE:"), "asked, we send ours")
+-- changing the list sends it, once, after the changes settle
+MOCK.sent = {}
+ns.Wishlist.Toggle(b)
+ns.Wishlist.Toggle(c)
+for _ = 1, 10 do MOCK.RunTimers() end
+check(#MOCK.sent == 1, "two quick changes go out as one update", #MOCK.sent)
+-- chat lockdown holds sends until it lifts
+MOCK.sent, MOCK.lockdown = {}, true
+Group.Broadcast()
+for _ = 1, 3 do MOCK.RunTimers() end
+check(#MOCK.sent == 0, "nothing goes out in chat lockdown")
+MOCK.lockdown = false
+for _ = 1, 3 do MOCK.RunTimers() end
+check(#MOCK.sent == 1, "and it goes once lockdown lifts", #MOCK.sent)
+-- in a raid, to the raid
+MOCK.sent, MOCK.inRaid = {}, true
+Group.Broadcast()
+check(MOCK.sent[1] and MOCK.sent[1][3] == "RAID", "in a raid it goes to the raid")
+MOCK.inRaid = false
+-- /fl sync off keeps it private
+SlashCmdList.FOREVERLOOT("sync off")
+MOCK.sent = {}
+Group.Broadcast()
+Group.OnMessage("ForeverLoot", "W1:PALADIN:1/1:" .. ids, "PARTY", "Bob-MockRealm")
+check(not ns.db.sync and #MOCK.sent == 0 and #Group.WantedBy(a) == 0, "/fl sync off sends nothing and shows no one's")
+SlashCmdList.FOREVERLOOT("sync on")
+for _ = 1, 3 do MOCK.RunTimers() end
+check(ns.db.sync and MOCK.sent[1], "/fl sync on sends it again")
+-- someone leaving is forgotten (someone from another realm too, by Name-Realm); leaving the group forgets everyone
+Group.OnMessage("ForeverLoot", "W1:PALADIN:1/1:" .. ids, "PARTY", "Bob-MockRealm")
+Group.OnMessage("ForeverLoot", "W1:MAGE:1/1:" .. ids, "PARTY", "Erin-OtherRealm")
+MOCK.groupSize = 3
+MOCK.units.party2 = { name = "Erin", realm = "Other Realm", guid = "Player-2-0E" }
+MOCK.Fire("GROUP_ROSTER_UPDATE")
+check(Group.members.Bob and Group.members["Erin-OtherRealm"], "everyone still in the group stays, from any realm")
+MOCK.units.party1 = { name = "Zed", guid = "Player-1-0Z" }
+MOCK.Fire("GROUP_ROSTER_UPDATE")
+check(Group.members.Bob == nil and Group.members["Erin-OtherRealm"], "someone who left is forgotten")
+MOCK.units.party2 = nil
+MOCK.inGroup = false
+MOCK.Fire("GROUP_ROSTER_UPDATE")
+check(next(Group.members) == nil, "leaving the group forgets everyone")
+MOCK.sent = {}
+Group.Broadcast(true)
+check(#MOCK.sent == 0 and MOCK.chat[#MOCK.chat]:find("not in a group", 1, true), "out of a group, nothing is sent")
+MOCK.units.party1 = nil
+MOCK.groupSize = nil
+ns.db.chars["Altmage-MockRealm"] = nil
+wipe(ns.char.wishlist)
+ns.Wishlist.Mirror()
+end)()
+
 ---------------------------------------------------------------- globals
 local allowed = { ForeverLootDB = true, ForeverLootCharDB = true, SLASH_FOREVERLOOT1 = true, SLASH_FOREVERLOOT2 = true }
 local leaks = {}

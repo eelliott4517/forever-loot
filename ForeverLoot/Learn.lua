@@ -3,6 +3,8 @@ local ADDON, ns = ...
 -- Wowhead's Forever data is still filling in. When you loot a
 -- boss, any rare-or-better item it drops is remembered under that boss so the
 -- loot tables fill in as you play. Stored per account in ForeverLootDB.learned.
+-- Each boss kill is counted too (ForeverLootDB.kills), so a drop reads "2 in 5 kills", and
+-- /fl export hands both over as text for the addon's loot tables.
 -- The levels of the bosses Forever added are learned too, in ForeverLootDB.bossLevels.
 
 local Learn = {}
@@ -10,6 +12,7 @@ ns.Learn = Learn
 
 local MIN_QUALITY = 3          -- rare (blue) and up; skips random greens and trade goods
 local ENCOUNTER_WINDOW = 180   -- seconds after a boss kill that unknown loot is credited to it
+local KILL_WINDOW = 300        -- an encounter's end and its corpses' loot count as one kill
 
 local QUALITY_BY_HEX = {}
 for q, hex in pairs(ns.QUALITY_HEX) do QUALITY_BY_HEX[hex] = q end
@@ -65,10 +68,69 @@ local function BossByName(dungeon, name)
 	end
 end
 
+----------------------------------------------------------------------
+-- Kills: one per boss per KILL_WINDOW, from the encounter ending or its corpse being looted
+----------------------------------------------------------------------
+local lastKill = {}      -- [dungeon key .. ":" .. boss key] = GetTime() of the last kill counted
+local lootedCorpses = {} -- boss corpses already counted this session, by GUID
+
+-- The key a boss's kills are stored under: its name, as ns.Normalize has it
+function Learn.KillKey(name)
+	return ns.Normalize(name)
+end
+
+local function CountKill(dungeon, name)
+	local key = Learn.KillKey(name)
+	local stamp = dungeon.key .. ":" .. key
+	local now = GetTime()
+	if lastKill[stamp] and now - lastKill[stamp] < KILL_WINDOW then return false end
+	lastKill[stamp] = now
+	local byDungeon = ns.db.kills[dungeon.key]
+	if not byDungeon then
+		byDungeon = {}
+		ns.db.kills[dungeon.key] = byDungeon
+	end
+	byDungeon[key] = (byDungeon[key] or 0) + 1
+	return true
+end
+
+-- How many times you've killed a boss (a boss entry from Data.lua, or a name)
+function Learn.Kills(dungeon, boss)
+	local byDungeon = dungeon and ns.db and ns.db.kills and ns.db.kills[dungeon.key]
+	if not byDungeon then return 0 end
+	return byDungeon[Learn.KillKey(type(boss) == "table" and boss.name or boss)] or 0
+end
+
+-- How many times you've looted an item from a boss, across its NPC ids and encounter name
+function Learn.Looted(dungeon, boss, itemID)
+	local byDungeon = dungeon and ns.db and ns.db.learned and ns.db.learned[dungeon.key]
+	if not byDungeon then return 0 end
+	local keys = type(boss) == "table" and Learn.KeysForBoss(boss) or { "enc:" .. ns.Normalize(boss) }
+	local n = 0
+	for _, key in ipairs(keys) do
+		local bucket = byDungeon[key]
+		n = n + (bucket and bucket.items[itemID] or 0)
+	end
+	return n
+end
+
+-- "2 in 5 kills (1 in 2.5)" for an item's tooltip, or nil before your first kill
+function Learn.DropText(dungeon, boss, itemID)
+	local kills = Learn.Kills(dungeon, boss)
+	if kills == 0 then return nil end
+	local seen = Learn.Looted(dungeon, boss, itemID)
+	local plural = kills == 1 and " kill" or " kills"
+	if seen == 0 then return "You haven't seen it drop in your " .. kills .. plural .. "." end
+	local ratio = (("%.1f"):format(kills / seen):gsub("%.0$", ""))
+	return "You've seen it drop " .. seen .. (seen == 1 and " time" or " times") .. " in " .. kills .. plural ..
+		" (1 in " .. ratio .. ")."
+end
+
 -- The boss units the encounter engaged (ENCOUNTER_END's encounterUnitStatus): only loot from
 -- one of them is credited to the encounter, so trash looted afterwards isn't
 function Learn:OnEncounterEnd(_, encounterName, _, _, success, units)
 	if success ~= 1 and success ~= true then return end
+	if encounterName and issecretvalue and issecretvalue(encounterName) then return end
 	local dungeon = ns.CurrentDungeon()
 	if dungeon and encounterName then
 		local creatures = {}
@@ -77,13 +139,50 @@ function Learn:OnEncounterEnd(_, encounterName, _, _, success, units)
 			if type(id) == "number" and not (issecretvalue and issecretvalue(id)) then creatures[id] = true end
 		end
 		self.last = { name = encounterName, dungeon = dungeon, time = GetTime(), creatures = creatures }
+		local named = BossByName(dungeon, encounterName)
+		if CountKill(dungeon, named and named.name or encounterName) then ns.UI:Refresh() end
 	end
+end
+
+-- The corpse a loot window belongs to, without GetLootSourceInfo (Forever has none): the dead
+-- boss you're targeting, or the one under the mouse when you right-clicked it
+local function LootedUnitGUID(dungeon)
+	local fallback
+	for _, unit in ipairs({ "target", "mouseover" }) do
+		local guid = UnitGUID(unit)
+		local npcID = NPCFromGUID(guid)
+		if npcID then
+			local boss = ns.BossByNPC[npcID]
+			if boss and boss.dungeon == dungeon then return guid end
+			fallback = fallback or guid
+		end
+	end
+	return fallback
 end
 
 function Learn:OnLootOpened()
 	local dungeon = ns.CurrentDungeon()
 	if not dungeon then return end
 	local changed = false
+	local corpse = LootedUnitGUID(dungeon)
+
+	-- A boss corpse opened for the first time is a kill, unless its encounter already counted it
+	local corpses = {}
+	if GetLootSourceInfo then
+		for slot = 1, GetNumLootItems() do
+			local sources = { GetLootSourceInfo(slot) }
+			for i = 1, #sources, 2 do corpses[#corpses + 1] = sources[i] end
+		end
+	end
+	if #corpses == 0 then corpses[1] = corpse end
+	for _, guid in ipairs(corpses) do
+		local npcID = NPCFromGUID(guid)
+		local boss = npcID and ns.BossByNPC[npcID]
+		if boss and boss.dungeon == dungeon and not lootedCorpses[guid] then
+			lootedCorpses[guid] = true
+			if CountKill(dungeon, boss.name) then changed = true end
+		end
+	end
 
 	for slot = 1, GetNumLootItems() do
 		local link = GetLootSlotLink(slot)
@@ -91,7 +190,7 @@ function Learn:OnLootOpened()
 		local itemID = link and tonumber(link:match("item:(%d+)"))
 		if itemID and (QualityOf(link) or 0) >= MIN_QUALITY then
 			local sources = GetLootSourceInfo and { GetLootSourceInfo(slot) } or {}
-			if #sources == 0 then sources = { UnitGUID("target"), 1 } end
+			if #sources == 0 then sources = { corpse, 1 } end
 			for i = 1, #sources, 2 do
 				local guid = sources[i]
 				local npcID = NPCFromGUID(guid)
@@ -169,4 +268,126 @@ function Learn:Init()
 			Learn:OnEncounterEnd(...)
 		end
 	end)
+end
+
+----------------------------------------------------------------------
+-- /fl export: your kills and the drops you saw, as one line of text to paste into an issue on
+-- the addon's GitHub, so its loot tables can learn from everyone's runs.
+--   FL1;<addon version>;<date>;<instance>:<boss>=<kills>:<item>x<times>,<item>x<times>;...
+-- Instance keys are Data.lua's, boss keys ns.Normalize'd names. Items are rare or better,
+-- counted once per corpse.
+----------------------------------------------------------------------
+local function Version()
+	local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+	local v = get and get(ADDON, "Version")
+	return type(v) == "string" and v or "?"
+end
+
+-- The export text, how many bosses it covers and how many kills
+function Learn.Export()
+	local byInstance = {}
+	local function Boss(instance, key)
+		local bosses = byInstance[instance]
+		if not bosses then
+			bosses = {}
+			byInstance[instance] = bosses
+		end
+		local b = bosses[key]
+		if not b then
+			b = { kills = 0, items = {} }
+			bosses[key] = b
+		end
+		return b
+	end
+	for instance, kills in pairs(ns.db.kills or {}) do
+		for key, n in pairs(kills) do Boss(instance, key).kills = n end
+	end
+	for instance, buckets in pairs(ns.db.learned or {}) do
+		for bucketKey, bucket in pairs(buckets) do
+			local npcID = tonumber(bucketKey:match("^npc:(%d+)$"))
+			local boss = npcID and ns.BossByNPC[npcID]
+			local key = Learn.KillKey(boss and boss.name or bucket.name or bucketKey:gsub("^enc:", ""))
+			local b = Boss(instance, key)
+			for itemID, n in pairs(bucket.items) do b.items[itemID] = (b.items[itemID] or 0) + n end
+		end
+	end
+
+	local parts = { "FL1", Version(), date and date("%Y-%m-%d") or "" }
+	local bossCount, killCount = 0, 0
+	local instances = {}
+	for instance in pairs(byInstance) do instances[#instances + 1] = instance end
+	table.sort(instances)
+	for _, instance in ipairs(instances) do
+		local keys = {}
+		for key in pairs(byInstance[instance]) do keys[#keys + 1] = key end
+		table.sort(keys)
+		for _, key in ipairs(keys) do
+			local b = byInstance[instance][key]
+			local items = {}
+			for itemID in pairs(b.items) do items[#items + 1] = itemID end
+			table.sort(items)
+			for i, itemID in ipairs(items) do items[i] = itemID .. "x" .. b.items[itemID] end
+			parts[#parts + 1] = instance .. ":" .. key .. "=" .. b.kills .. (#items > 0 and (":" .. table.concat(items, ",")) or "")
+			bossCount, killCount = bossCount + 1, killCount + b.kills
+		end
+	end
+	return table.concat(parts, ";"), bossCount, killCount
+end
+
+-- The game's popup with the text selected, ready to copy
+local EXPORT_DIALOG = "FOREVERLOOT_EXPORT"
+
+local function DialogEditBox(dialog)
+	return (dialog.GetEditBox and dialog:GetEditBox()) or dialog.editBox or dialog.EditBox
+end
+
+if StaticPopupDialogs then
+	StaticPopupDialogs[EXPORT_DIALOG] = {
+		text = "Your recorded loot: %s.|n|nPress Ctrl+C (Cmd+C on a Mac) to copy it, then paste it into an issue at " ..
+			"github.com/eelliott4517/forever-loot to help fill in the loot tables.",
+		button1 = CLOSE or "Close",
+		hasEditBox = 1,
+		editBoxWidth = 350,
+		OnShow = function(dialog, data)
+			local box = DialogEditBox(dialog)
+			if box and data then
+				-- the shared edit box holds 255 letters by default; this text can be longer
+				if box.GetMaxLetters then data.maxLetters = box:GetMaxLetters() end
+				box:SetMaxLetters(0)
+				box:SetText(data.text)
+				box:HighlightText()
+				box:SetFocus()
+			end
+		end,
+		OnHide = function(dialog, data)
+			local box = DialogEditBox(dialog)
+			if box and data and data.maxLetters then box:SetMaxLetters(data.maxLetters) end
+		end,
+		EditBoxOnTextChanged = function(box, data)
+			if data and box:GetText() ~= data.text then
+				box:SetText(data.text)
+				box:HighlightText()
+			end
+		end,
+		EditBoxOnEnterPressed = function(box) box:GetParent():Hide() end,
+		EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+		timeout = 0,
+		whileDead = 1,
+		hideOnEscape = 1,
+	}
+end
+
+function Learn.ShowExport()
+	local text, bosses, kills = Learn.Export()
+	if bosses == 0 then
+		ns:Print("nothing recorded yet. Kill and loot dungeon or raid bosses, then try again.")
+		return
+	end
+	local summary = bosses .. (bosses == 1 and " boss, " or " bosses, ") .. kills .. (kills == 1 and " kill" or " kills")
+	Learn.lastExport = text
+	if StaticPopup_Show and StaticPopupDialogs and StaticPopupDialogs[EXPORT_DIALOG] then
+		StaticPopup_Show(EXPORT_DIALOG, summary, nil, { text = text })
+	else
+		ns:Print(summary .. ": " .. text)
+	end
 end

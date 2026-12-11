@@ -74,8 +74,9 @@ local function AddSources(tooltip, itemID)
 	if owner and owner.isForeverLootItem then return false end
 	-- Some tooltips report the same item twice; add the lines once
 	if tooltip.foreverLootItem == itemID then return false end
-	local lines = ns.TooltipLines(itemID)
-	if not lines then return false end
+	local lines = ns.TooltipLines(itemID) or {}
+	local wanted = ns.WantedLines(itemID)
+	if #lines == 0 and #wanted == 0 then return false end
 	tooltip.foreverLootItem = itemID
 	tooltip:AddLine(ns.name, C.gold[1], C.gold[2], C.gold[3])
 	for _, l in ipairs(lines) do
@@ -85,7 +86,24 @@ local function AddSources(tooltip, itemID)
 			tooltip:AddLine(l[1], C.white[1], C.white[2], C.white[3])
 		end
 	end
+	for _, l in ipairs(wanted) do
+		tooltip:AddDoubleLine(l[1], l[2], C.gold[1], C.gold[2], C.gold[3], C.white[1], C.white[2], C.white[3])
+	end
 	return true
+end
+
+-- "Wishlist: Phemick" for your alts and "Group: Alice, Bob" for your group, when they want it
+function ns.WantedLines(itemID)
+	local out = {}
+	local alts = ns.Wishlist.AltsWanting(itemID)
+	if #alts > 0 then
+		local names = {}
+		for i, a in ipairs(alts) do names[i] = ns.ClassName(a.name, a.class) .. (a.owned and " (has it)" or "") end
+		out[#out + 1] = { "Your alts want it", table.concat(names, ", ") }
+	end
+	local group = ns.Group and ns.Group.WantedBy(itemID) or {}
+	if #group > 0 then out[#out + 1] = { "Your group wants it", ns.Group.Names(group) } end
+	return out
 end
 
 local function ItemIDFromLink(link)

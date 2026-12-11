@@ -552,5 +552,32 @@ check(helped, "help mentions /fl raids")
 SlashCmdList.FOREVERLOOT("forget")
 check(next(ns.db.learned) == nil, "/fl forget")
 
+-- 1.14.0: the spec filter, armor by level, /fl export and the group sync's messages
+do
+local K, Spec = ns.UIKit, ns.Spec
+local savedClass, savedLevel = MOCK.class, MOCK.level
+MOCK.class, MOCK.level = { "Paladin", "PALADIN", 2 }, 60
+ns.char.filters.myClass, ns.char.filters.spec = true, "holy"
+check(Spec.Current() and Spec.Current().name == "Holy", "a Holy paladin's spec")
+check(not K.Visible(19137) and K.Visible(18824), "a Holy paladin sees healing plate, not Strength plate")
+ns.char.filters.spec = "retribution"
+check(K.Visible(19137) and not K.Visible(18824), "Retribution the other way round")
+ns.char.filters.spec = nil
+check(K.Visible(19137) and K.Visible(18824), "any spec shows both")
+check(not Spec.RightArmor(19137, "WARRIOR", "mail") and Spec.RightArmor(19137, "WARRIOR", "plate"), "a level 60 warrior wears plate")
+MOCK.level = 20
+check(Spec.RightArmor(1, "WARRIOR", "mail") and Spec.ArmorAt("HUNTER", 20) == "leather" and Spec.ArmorAt("HUNTER", 40) == "mail",
+	"and mail before 40, as hunters wear leather")
+ns.char.filters.myClass = false
+MOCK.class, MOCK.level = savedClass, savedLevel
+ns.db.kills.DM = { edwinvancleef = 2 }
+ns.db.learned.DM = { ["enc:edwinvancleef"] = { name = "Edwin VanCleef", items = { [5193] = 1 } } }
+check(ns.Learn.Export():find(";DM:edwinvancleef=2:5193x1", 1, true), "/fl export writes kills and drops", ns.Learn.Export())
+wipe(ns.db.kills)
+wipe(ns.db.learned)
+local parts = ns.Group.Encode({ 279047, 5193 }, "WARRIOR")
+check(#parts == 1 and parts[1] == "W1:WARRIOR:1/1:409,5zbb", "a wishlist goes out in base 36", parts[1])
+end
+
 print(("smoke: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then error("smoke test failed") end

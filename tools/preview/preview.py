@@ -29,6 +29,10 @@ Scenarios (all by default), each for an Alliance Human Rogue at level 20 who has
                    a dungeon Forever added, with its loot and its bosses' levels from the wiki
   quests-class     the Quests tab on Dire Maul for a level 58 Human Paladin instead, the list scrolled to
                    it: each instance's class icons right of its name
+  raids-spec       the Raids tab on Molten Core for a level 60 Human Paladin instead, My class on with Holy
+                   picked, its first boss open, Pawn calling one drop an upgrade and the mouse over it: your
+                   drop rate there, and an alt and two people in the group who want it
+  wishlist-alt     the Wishlist tab on an alt's wishlist (a level 60 mage's), every section open
 
 Each is written to tools/preview/preview-<scenario>.png: the 880 x 620 window with its shadow
 (and the tooltip), at --scale pixels per UI unit (2 by default; 1 is the game at UI scale 1). Each run
@@ -50,7 +54,8 @@ import art  # noqa: E402
 
 TOOLS = os.path.dirname(HERE)
 SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dungeons-bosses", "search", "professions", "sets",
-             "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd"]
+             "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd",
+             "raids-spec", "wishlist-alt"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -240,6 +245,7 @@ MOCK.Measure = function(font, text, width, spacing) return MEASURE(font, text, w
 -- the fourth (141) in the quest log
 MOCK.side, MOCK.classFile, MOCK.raceID, MOCK.level = "Alliance", "ROGUE", 1, 20
 if SCENARIO == "quests-class" then MOCK.classFile, MOCK.level = "PALADIN", 58 end
+if SCENARIO == "raids-spec" then MOCK.classFile, MOCK.level = "PALADIN", 60 end
 if SCENARIO == "dungeons-new" then MOCK.level = 38 end
 for id, name in pairs(MAPS) do MOCK.mapNames[id] = name end
 MOCK.done[65], MOCK.done[132], MOCK.done[135] = true, true, true
@@ -320,6 +326,46 @@ elseif SCENARIO == "raids" then
 	UI:Select(MC)
 	OpenFirstBoss(MC)
 	HoverRow("item", function(r) return select(2, ns.ItemDisplay(r.itemID)) == 4 end)
+elseif SCENARIO == "raids-spec" then
+	OpenTab("raids")
+	local MC = ns.DungeonByKey.MC
+	UI:SetSpec("holy")
+	UI:Select(MC)
+	local boss = MC.bosses[1]
+	local target
+	for _, id in ipairs(boss.loot) do
+		if not target and ns.Spec.Fits(id, ns.Spec.Current()) and (ns.Items[id][3] or ""):match("^Plate") then target = id end
+	end
+	assert(target, "no Holy plate drop on " .. boss.name)
+	-- Pawn, for the one drop: the preview's items have no links, so this one gets a stand-in
+	local display = ns.ItemDisplay
+	ns.ItemDisplay = function(id)
+		local a, b, c, d, e, f = display(id)
+		if id == target then e = "pawn:" .. id end
+		return a, b, c, d, e, f
+	end
+	PawnShouldItemLinkHaveUpgradeArrow = function(link) return link == "pawn:" .. target end
+	-- seven kills, two of them with it; an alt and two in the group want it
+	ns.db.kills.MC = { [ns.Normalize(boss.name)] = 7 }
+	ns.db.learned.MC = { ["npc:" .. boss.npc[1]] = { name = boss.name, items = { [target] = 2 } } }
+	ns.db.chars["Caelith-Dreamscythe"] = { class = "PRIEST", level = 60, wishlist = { [target] = true }, owned = {} }
+	ns.Group.members.Brenna = { class = "PALADIN", items = { [target] = true }, time = time() }
+	ns.Group.members.Torvik = { class = "WARRIOR", items = { [target] = true }, time = time() }
+	OpenFirstBoss(MC)
+	HoverRow("item", function(r) return r.itemID == target end)
+elseif SCENARIO == "wishlist-alt" then
+	local wanted = {}
+	for _, name in ipairs({ "Arcanist Crown", "Robe of Volatile Power", "Azuresong Mageblade", "Talisman of Ephemeral Power",
+		"Mana Igniting Cord", "Felheart Gloves" }) do wanted[ItemNamed(name)] = true end
+	ns.db.chars["Caelith-Dreamscythe"] = { class = "MAGE", level = 60, wishlist = wanted,
+		owned = { [ItemNamed("Mana Igniting Cord")] = true } }
+	ns.Wishlist.Toggle(ItemNamed("Dull Sawblade"))
+	OpenTab("wishlist")
+	for _, row in ipairs(UI.listRows) do
+		if row.entry and row.entry.alt then row:Click() end
+	end
+	for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
+	UI:Refresh()
 elseif SCENARIO == "dungeons-new" then
 	local drown = ns.DungeonByKey.DROWN
 	UI:Select(drown)
@@ -380,6 +426,7 @@ UI.header._rowKind = "header"
 UI.searchBox._rowKind = "search box"
 for _, d in pairs(UI.filterButtons) do d._rowKind = "dropdown" end
 for _, t in pairs(UI.toggles) do t._rowKind = "chip" end
+UI.specButton._rowKind = "dropdown"
 local L = MOCK.layout
 L.UpdateScrollBars()
 local tip

@@ -555,11 +555,37 @@ local function CreateToggle(parent, key, label)
 	return b
 end
 
+-- The spec dropdown beside the loot filters: "Any spec", or one of your class's. Picking a spec
+-- turns My class on, since a spec only makes sense for your own class.
+local function CreateSpecDropdown(parent, width)
+	local d = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+	d:SetWidth(width)
+	d:SetDefaultText("Any spec")
+	d:SetupMenu(function(_, root)
+		root:CreateRadio("Any spec", function() return K.Filters().spec == nil end, function() UI:SetSpec(nil) end)
+		local specs = ns.Spec.ForClass((K.PlayerClass()))
+		if #specs > 0 then root:CreateTitle("Your spec") end
+		for _, spec in ipairs(specs) do
+			root:CreateRadio(spec.name, function(key) return K.Filters().spec == key end, function(key) UI:SetSpec(key) end, spec.key)
+		end
+	end)
+	d:HookScript("OnEnter", function(self)
+		local spec = ns.Spec.Current()
+		ShowHint(self, "Spec", (spec and ("Showing gear for " .. spec.name .. ". ") or "") ..
+			"With a spec picked, My class also hides gear whose stats only other specs want: Strength plate " ..
+			"for a Holy paladin, +healing robes for a Shadow priest. Gear with no stats, or only Stamina, " ..
+			"armor and resistances, always shows.")
+	end)
+	d:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	return d
+end
+
 -- Closes a dropdown menu that's open (the menu system closes it anyway when the window hides)
 function UI:CloseMenu()
 	for _, d in pairs(self.filterButtons or {}) do
 		if d.IsMenuOpen and d:IsMenuOpen() then d:CloseMenu() end
 	end
+	if self.specButton and self.specButton.IsMenuOpen and self.specButton:IsMenuOpen() then self.specButton:CloseMenu() end
 end
 
 -- The dropdowns show whatever the filter is now (after a search reset or a tab switch)
@@ -574,12 +600,25 @@ function UI:UpdateToggles()
 	for key, t in pairs(self.toggles or {}) do
 		t:SetChecked(f[key] and true or false)
 	end
+	if self.specButton and self.specButton.GenerateMenu then self.specButton:GenerateMenu() end
+end
+
+-- Picks the spec for My class (nil for any spec) and redraws like the toggles do
+function UI:SetSpec(key)
+	local f = K.Filters()
+	f.spec = key
+	if key then f.myClass = true end
+	self:LootFiltersChanged()
 end
 
 -- My class / Hide Classic: redraw the open entry (or the search) with the new filter
 function UI:ToggleFilter(key)
 	local f = K.Filters()
 	f[key] = not f[key]
+	self:LootFiltersChanged()
+end
+
+function UI:LootFiltersChanged()
 	self:UpdateToggles()
 	if not (self.frame and self.frame:IsShown()) then return end
 	if self:IsSearching() then
@@ -796,6 +835,9 @@ function UI:Create()
 		return "Hide Classic loot: items Wowhead's Forever database doesn't have, so Forever may have replaced them."
 	end
 	self.toggles = { myClass = classToggle, hideClassic = classicToggle }
+	local specButton = CreateSpecDropdown(right, 128)
+	specButton:SetPoint("LEFT", classicToggle.Text, "RIGHT", 14, -1)
+	self.specButton = specButton
 
 	-- The heading: the entry's name, large and white, one gold line about it, and a short grey
 	-- note only when there's something to say, over the list's scroll line. Hovering the name
@@ -869,6 +911,7 @@ function UI:UpdateChrome()
 	self:UpdateTabs()
 	-- The loot filters are only on the tabs that list loot
 	for _, t in pairs(self.toggles) do t:SetShown(mode.filters and true or false) end
+	if self.specButton then self.specButton:SetShown(mode.filters and true or false) end
 	self:UpdateToggles()
 	self.searchBox.Instructions:SetText(mode.searchHint)
 	self:UpdateFilterButtons()
@@ -1334,7 +1377,7 @@ end
 K.ItemIcon = ItemIcon
 
 local function UpdateItemRow(row)
-	local name, quality, typeText, icon = ns.ItemDisplay(row.itemID)
+	local name, quality, typeText, icon, link = ns.ItemDisplay(row.itemID)
 	local entry = ns.Items[row.itemID]
 	local flag = entry and entry[4]
 	row.icon:SetTexture(icon)
@@ -1362,6 +1405,8 @@ local function UpdateItemRow(row)
 	end
 
 	row.wanted:SetShown(ns.Wishlist.IsWanted(row.itemID))
+	-- Pawn's green arrow on the icon, as on your bags, for an upgrade you can wear now
+	row.upgrade:SetShown(ns.Spec.PawnUpgrade(link))
 	local badge = (row.owned and BADGES.owned) or (row.learnedCount and BADGES.seen) or (flag == 2 and BADGES.classic) or nil
 	row.name:ClearAllPoints()
 	row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
@@ -1391,9 +1436,44 @@ local function AddLootNotes(row, entry, bundled)
 	elseif entry and entry[5] then
 		notes[#notes + 1] = { "Listed by " .. entry[5] .. ".", C.silver }
 	end
+	if row.boss and row.dungeon then
+		local drops = ns.Learn.DropText(row.dungeon, row.boss, row.itemID)
+		if drops then notes[#notes + 1] = { drops, C.blue } end
+	end
 	if row.owned then notes[#notes + 1] = { "You have it: it's in your bags, bank or worn.", C.blue } end
+	for _, n in ipairs(K.WantedNotes(row.itemID)) do notes[#notes + 1] = n end
+	if bundled then
+		for _, n in ipairs(K.CompareNotes(row.itemID)) do notes[#notes + 1] = n end
+	end
 	notes[#notes + 1] = K.WishlistNote(row.itemID)
 	K.AddNotes(notes)
+end
+
+-- Who else wants an item: your alts (from their wishlists) and your group (from theirs, sent
+-- by Group.lua)
+function K.WantedNotes(itemID)
+	local notes = {}
+	local alts = ns.Wishlist.AltsWanting(itemID)
+	if #alts > 0 then
+		local names = {}
+		for i, a in ipairs(alts) do names[i] = ns.ClassName(a.name, a.class) .. (a.owned and " (has it)" or "") end
+		notes[#notes + 1] = { "On your alts' wishlists: " .. table.concat(names, ", "), C.white }
+	end
+	local group = ns.Group.WantedBy(itemID)
+	if #group > 0 then
+		notes[#notes + 1] = { "Wanted in your group by " .. ns.Group.Names(group), C.white }
+	end
+	return notes
+end
+
+-- The bundled tooltip can't use the game's compare tooltips, so with Shift held it lists what
+-- you wear in that slot instead
+function K.CompareNotes(itemID)
+	if not (IsShiftKeyDown and IsShiftKeyDown()) then return {} end
+	local worn, wearable = ns.Spec.Worn(K.SearchInfo(itemID).slot)
+	if not wearable then return {} end
+	if #worn == 0 then return { { "You wear nothing there.", C.silver } } end
+	return { { "You wear: " .. table.concat(worn, ", "), C.white } }
 end
 
 local function CreateItem(parent, width)
@@ -1409,6 +1489,10 @@ local function CreateItem(parent, width)
 	r.wanted:SetPoint("LEFT", 4, 0)
 	r.wanted:Hide()
 	ItemIcon(r, 24, 24)
+	r.upgrade = Atlas(r, "OVERLAY", "bags-greenarrow")
+	r.upgrade:SetSize(12, 13)
+	r.upgrade:SetPoint("TOPLEFT", r.icon, "TOPLEFT", -2, 2)
+	r.upgrade:Hide()
 	r.pct = Text(r, "GameFontHighlightSmall", "RIGHT")
 	r.pct:SetPoint("RIGHT", -8, 0)
 	r.pct:SetWidth(40)
@@ -1454,6 +1538,7 @@ end
 -- data: itemID, learnedCount, pct, hint, owned, and in search results source (the boss) and from (tooltip line)
 K.RegisterKind("item", CreateItem, function(r, d)
 	r.itemID = d.itemID
+	r.boss, r.dungeon = d.boss, d.dungeon
 	r.indent = d.indent
 	r.owned = d.owned
 	r.learnedCount = d.learnedCount
@@ -1789,7 +1874,16 @@ function K.Visible(itemID)
 	end
 	if f.myClass then
 		local class = K.PlayerClass()
-		if class and ARMOR[class] and not K.UsableBy(itemID, class) then return false end
+		if class and ARMOR[class] then
+			if not K.UsableBy(itemID, class) then return false end
+			-- the armor you'd wear by then: no mail for a level 60 warrior
+			local info = SearchInfo(itemID)
+			if ARMOR_SLOTS[info.slot] and info.kind and not (ns.Items[itemID] and ns.Items[itemID][8])
+				and not ns.Spec.RightArmor(itemID, class, info.kind) then
+				return false
+			end
+			if not ns.Spec.Fits(itemID, ns.Spec.Current()) then return false end
+		end
 	end
 	return true
 end
@@ -1814,9 +1908,16 @@ function K.ClassFilterText()
 	for _, a in ipairs(ARMOR_ORDER) do
 		if ARMOR[class][a] then armor[#armor + 1] = a end
 	end
-	return "Only gear a " .. (name or class) .. " can use: " .. table.concat(armor, " and ") ..
-		" armor, its weapon types" .. (SHIELDS[class] and ", shields" or "") .. (RELICS[class] and (", " .. RELICS[class]:lower() .. "s") or "") ..
-		", and items made for the class. Rings, necks, cloaks and trinkets always show."
+	local armorText = table.concat(armor, " and ") .. " armor"
+	if #armor == 2 then
+		armorText = armor[1] .. " armor from level 40, " .. armor[2] .. " before it"
+	end
+	local spec = ns.Spec.Current()
+	return "Only gear a " .. (name or class) .. " can use: " .. armorText ..
+		", its weapon types" .. (SHIELDS[class] and ", shields" or "") .. (RELICS[class] and (", " .. RELICS[class]:lower() .. "s") or "") ..
+		", and items made for the class. Rings, necks, cloaks and trinkets always show." ..
+		(spec and ("|n|nSpec: " .. spec.name .. ". Gear with stats only other specs want is hidden too.") or
+			"|n|nPick your spec in the dropdown to hide gear with stats your spec doesn't use.")
 end
 
 ----------------------------------------------------------------------
@@ -2046,7 +2147,16 @@ end
 function UI:RegisterItemEvents(on)
 	if not self.itemEvents then
 		self.itemEvents = CreateFrame("Frame")
-		self.itemEvents:SetScript("OnEvent", function(_, _, itemID, success)
+		self.itemEvents:SetScript("OnEvent", function(_, event, itemID, success)
+			-- Shift pressed or let go over an item: redraw its tooltip, so the game's compare
+			-- tooltips (or the "You wear" line) come and go with it
+			if event == "MODIFIER_STATE_CHANGED" then
+				local owner = GameTooltip:IsShown() and GameTooltip:GetOwner()
+				if owner and owner.isForeverLootItem and owner:GetScript("OnEnter") then
+					owner:GetScript("OnEnter")(owner)
+				end
+				return
+			end
 			-- The server answers "no such item" for Classic items Forever removed; stop asking
 			if success == false and itemID then ns.MarkNoServerData(itemID) end
 			-- Swap a bundled tooltip for the game's own one when the item's data shows up
@@ -2071,8 +2181,10 @@ function UI:RegisterItemEvents(on)
 	end
 	if on then
 		self.itemEvents:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+		self.itemEvents:RegisterEvent("MODIFIER_STATE_CHANGED")
 	else
 		self.itemEvents:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+		self.itemEvents:UnregisterEvent("MODIFIER_STATE_CHANGED")
 	end
 end
 
@@ -2683,10 +2795,10 @@ local function InstanceMode(cfg)
 		local lastWing
 		local usedKeys = {}
 
-		local function AddItems(itemIDs, learnedCounts, pct, hints, indent)
+		local function AddItems(itemIDs, learnedCounts, pct, hints, indent, boss)
 			for _, itemID in ipairs(itemIDs) do
 				ui:AddEntry("item", ITEM_H, { itemID = itemID, learnedCount = learnedCounts and learnedCounts[itemID],
-					pct = pct and pct[itemID], hint = hints and hints[itemID], indent = indent })
+					pct = pct and pct[itemID], hint = hints and hints[itemID], indent = indent, boss = boss, dungeon = boss and d })
 			end
 		end
 
@@ -2696,7 +2808,7 @@ local function InstanceMode(cfg)
 
 		-- A boss bar over its drops (a section of its own: the drops show once it's opened, lined up
 		-- under its name)
-		local function AddBoss(key, name, tag, kind, loot, learnedKeys, emptyText, pct, hints)
+		local function AddBoss(key, name, tag, kind, loot, learnedKeys, emptyText, pct, hints, boss)
 			if ui:AddSection("d:" .. d.key .. ":b:" .. key, name, tag, "boss",
 				{ name = name, tag = tag, trash = kind == "trash", unconfirmed = kind == "unconfirmed" }) then
 				ui:AddGap(2)
@@ -2708,8 +2820,8 @@ local function InstanceMode(cfg)
 			local learned, counts = LearnedFor(d, learnedKeys, known)
 			local shown, hidden = K.VisibleItems(loot)
 			local shownLearned, hiddenLearned = K.VisibleItems(learned)
-			AddItems(shown, nil, pct, hints, BOSS_TEXT_X)
-			AddItems(shownLearned, counts, nil, nil, BOSS_TEXT_X)
+			AddItems(shown, nil, pct, hints, BOSS_TEXT_X, boss)
+			AddItems(shownLearned, counts, nil, nil, BOSS_TEXT_X, boss)
 			if #shown == 0 and #shownLearned == 0 then
 				local filtered = hidden + hiddenLearned
 				AddNote(filtered > 0 and (Count(filtered, "item") .. " hidden by the My class / Hide Classic filters.") or emptyText)
@@ -2759,7 +2871,7 @@ local function InstanceMode(cfg)
 				local kind = boss.trash and "trash" or (boss.unconfirmed and "unconfirmed") or nil
 				AddBoss((boss.wing and (boss.wing .. ":") or "") .. boss.name, boss.name, tag, kind, boss.loot, plain and {} or keys,
 					boss.trash and "No trash drops listed." or "No drops listed yet. Kill it and loot to record them here.",
-					boss.pct, boss.hints)
+					boss.pct, boss.hints, not plain and boss or nil)
 			end
 		end
 
@@ -2773,7 +2885,9 @@ local function InstanceMode(cfg)
 			table.sort(extra, function(a, b) return a.name < b.name end)
 			if #extra > 0 and not ui:AddSection("d:" .. d.key .. ":recorded", "Recorded by you") then
 				for _, e in ipairs(extra) do
-					AddBoss("recorded:" .. e.key, e.name, "from your loot", nil, {}, { e.key }, "")
+					local npcID = tonumber(e.key:match("^npc:(%d+)$"))
+					AddBoss("recorded:" .. e.key, e.name, "from your loot", nil, {}, { e.key }, "", nil, nil,
+						{ name = e.name, npc = npcID and { npcID } or nil })
 				end
 			end
 		end

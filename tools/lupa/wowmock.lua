@@ -157,7 +157,8 @@ local EditBox = class(Frame)
 function EditBox:SetAutoFocus(on) self._autoFocus = on end
 function EditBox:SetFontObject(f) assert(type(f) == "table"); self._font = f end
 function EditBox:SetTextInsets() end
-function EditBox:SetMaxLetters(n) self._maxLetters = n end
+function EditBox:SetMaxLetters(n) assert(type(n) == "number", "SetMaxLetters needs a number"); self._maxLetters = n end
+function EditBox:GetMaxLetters() return self._maxLetters or 255 end
 function EditBox:SetText(t)
 	assert(self._font, "EditBox font not set")
 	assert(type(t) == "string", "EditBox:SetText needs a string, got " .. type(t))
@@ -334,7 +335,18 @@ function UnitLevel(unit)
 end
 function UnitExists(unit) return unit == "player" or MOCK.units[unit] ~= nil end
 function UnitIsPlayer(unit) return unit == "player" or (MOCK.units[unit] and MOCK.units[unit].player) or false end
-function UnitName(unit) local u = MOCK.units[unit]; return u and u.name end
+MOCK.playerName = "Tester"
+function UnitName(unit)
+	if unit == "player" then return MOCK.playerName end
+	local u = MOCK.units[unit]
+	if u then return u.name, u.realm end
+end
+function GetRealmName() return "Mock Realm" end
+-- Other people's names come with "-Realm"; Ambiguate drops yours
+function Ambiguate(name, context)
+	assert(type(name) == "string" and context == "none", "Ambiguate(name, \"none\")")
+	return (name:gsub("%-MockRealm$", ""))
+end
 MOCK.instance = { "Elwynn Forest", "none", 0, "", 0, 0, false, 0 }
 function GetInstanceInfo() return unpack(MOCK.instance) end
 -- Each call is a new frame, unless a test freezes the clock (MOCK.frozen) to see what the
@@ -476,6 +488,43 @@ C_Reputation = { GetFactionDataByID = function(id)
 	return { factionID = id, name = FACTION_NAMES[id] or ("Faction " .. id), reaction = 4, currentStanding = rep,
 		currentReactionThreshold = 0, nextReactionThreshold = 3000, isHeader = false }
 end }
+
+-- What you wear: MOCK.worn[inventory slot] = item link
+MOCK.worn = {}
+function GetInventoryItemLink(unit, slot)
+	assert(unit == "player" and type(slot) == "number", "GetInventoryItemLink(\"player\", slot)")
+	return MOCK.worn[slot]
+end
+RAID_CLASS_COLORS = {
+	WARRIOR = { colorStr = "ffc69b6d" }, PALADIN = { colorStr = "fff48cba" }, HUNTER = { colorStr = "ffaad372" },
+	ROGUE = { colorStr = "fffff468" }, PRIEST = { colorStr = "ffffffff" }, SHAMAN = { colorStr = "ff0070dd" },
+	MAGE = { colorStr = "ff3fc7eb" }, WARLOCK = { colorStr = "ff8788ee" }, DRUID = { colorStr = "ffff7c0a" },
+}
+
+-- Groups and addon messages: MOCK.inGroup, MOCK.inRaid, MOCK.groupSize; party1.. come from
+-- MOCK.units. Sends land in MOCK.sent as { prefix, message, channel }; MOCK.lockdown is chat
+-- lockdown (sends fail with AddOnMessageLockdown, 11).
+MOCK.sent = {}
+function IsInGroup(category) return MOCK.inGroup == true end
+function IsInRaid(category) return MOCK.inGroup == true and MOCK.inRaid == true end
+function GetNumGroupMembers() return MOCK.inGroup and (MOCK.groupSize or 1) or 0 end
+C_ChatInfo = {
+	RegisterAddonMessagePrefix = function(prefix)
+		assert(type(prefix) == "string" and #prefix > 0 and #prefix <= 16, "addon prefixes run 1 to 16 characters")
+		MOCK.prefix = prefix
+		return 0
+	end,
+	SendAddonMessage = function(prefix, message, channel)
+		assert(prefix == MOCK.prefix, "send on a registered prefix")
+		assert(type(message) == "string" and #message <= 255, "addon messages hold 255 bytes, got " .. #tostring(message))
+		assert(channel == "PARTY" or channel == "RAID" or channel == "INSTANCE_CHAT", "channel " .. tostring(channel))
+		if MOCK.lockdown then return 11 end
+		if not MOCK.inGroup then return 5 end
+		table.insert(MOCK.sent, { prefix, message, channel })
+		return 0
+	end,
+	InChatMessagingLockdown = function() return MOCK.lockdown == true end,
+}
 
 function MOCK.Fire(event, ...)
 	for f in pairs(MOCK.events[event] or {}) do f:GetScript("OnEvent")(f, event, ...) end

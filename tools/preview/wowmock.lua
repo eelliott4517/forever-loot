@@ -634,6 +634,14 @@ function UnitClass(u)
 	local c = CLASSES[MOCK.classFile]
 	return c[1], MOCK.classFile, c[2]
 end
+function UnitName(u) if u == "player" then return "Aelwyn" end end
+function GetRealmName() return "Dreamscythe" end
+function GetInventoryItemLink(u, slot) assert(u == "player"); return nil end
+RAID_CLASS_COLORS = {
+	WARRIOR = { colorStr = "ffc69b6d" }, PALADIN = { colorStr = "fff48cba" }, HUNTER = { colorStr = "ffaad372" },
+	ROGUE = { colorStr = "fffff468" }, PRIEST = { colorStr = "ffffffff" }, SHAMAN = { colorStr = "ff0070dd" },
+	MAGE = { colorStr = "ff3fc7eb" }, WARLOCK = { colorStr = "ff8788ee" }, DRUID = { colorStr = "ffff7c0a" },
+}
 function UnitRace(u)
 	assert(u == "player", "UnitRace(" .. tostring(u) .. ")")
 	local r = RACES[MOCK.raceID]
