@@ -1875,11 +1875,12 @@ function K.Visible(itemID)
 	if f.myClass then
 		local class = K.PlayerClass()
 		if class and ARMOR[class] then
-			if not K.UsableBy(itemID, class) then return false end
-			-- the armor you'd wear by then: no mail for a level 60 warrior
+			-- armor goes by Spec.RightArmor: the type you'd wear by then, and lighter pre-raid
+			-- pieces with stats you want (Devilsaur for a warrior), not outgrown leveling mail
 			local info = SearchInfo(itemID)
-			if ARMOR_SLOTS[info.slot] and info.kind and not (ns.Items[itemID] and ns.Items[itemID][8])
-				and not ns.Spec.RightArmor(itemID, class, info.kind) then
+			if ARMOR_SLOTS[info.slot] and info.kind and not (ns.Items[itemID] and ns.Items[itemID][8]) then
+				if not ns.Spec.RightArmor(itemID, class, info.kind) then return false end
+			elseif not K.UsableBy(itemID, class) then
 				return false
 			end
 			if not ns.Spec.Fits(itemID, ns.Spec.Current()) then return false end
@@ -1913,9 +1914,11 @@ function K.ClassFilterText()
 		armorText = armor[1] .. " armor from level 40, " .. armor[2] .. " before it"
 	end
 	local spec = ns.Spec.Current()
+	local lighter = ns.Spec.HasLighterArmor(class) and (" Lighter armor that needs level 40 or more shows when it has stats " ..
+		(spec and spec.name or ("a " .. (name or class) .. " spec")) .. " wants.") or ""
 	return "Only gear a " .. (name or class) .. " can use: " .. armorText ..
 		", its weapon types" .. (SHIELDS[class] and ", shields" or "") .. (RELICS[class] and (", " .. RELICS[class]:lower() .. "s") or "") ..
-		", and items made for the class. Rings, necks, cloaks and trinkets always show." ..
+		", and items made for the class." .. lighter .. " Rings, necks, cloaks and trinkets always show." ..
 		(spec and ("|n|nSpec: " .. spec.name .. ". Gear with stats only other specs want is hidden too.") or
 			"|n|nPick your spec in the dropdown to hide gear with stats your spec doesn't use.")
 end
@@ -2559,10 +2562,35 @@ local function AddQuestHowTo(id, q)
 end
 K.AddQuestHowTo = AddQuestHowTo
 
--- Where a quest stands for you: "Available", "In your log", "3 quests first"...
+-- Where a quest's name starts on its bar (after its status mark): its details and reward rows
+-- line up there, on the Dungeons and Quests tabs
+K.QUEST_DETAIL_X = STATUS_X + 22
+
+-- Where a quest starts, in a word: its quest giver's zone, or "From an item" (nil when unknown)
+local function QuestStartZone(id)
+	local info = id and ns.QuestInfo and ns.QuestInfo[id]
+	local from = info and info.from
+	if not from then return nil end
+	if from[1] == "item" then return "From an item" end
+	return ns.MapName(from[3])
+end
+K.QuestStartZone = QuestStartZone
+
+-- A quest's words on its bar: where it starts when you can pick it up (the "!" already says
+-- you can), else where it stands for you ("In your log", "3 quests first"...). Tooltips keep
+-- StatusText's full words.
+local function QuestTagText(status, detail, id, q)
+	if status == "ready" then
+		local zone = QuestStartZone(id)
+		if zone then return zone, C.gold end
+	end
+	return StatusText(status, detail, id, q)
+end
+K.QuestTagText = QuestTagText
+
 local function QuestTag(q)
 	local status, detail = ns.QuestStatus(q.id, q)
-	local text, color = StatusText(status, detail, q.id, q)
+	local text, color = QuestTagText(status, detail, q.id, q)
 	return text and ns.Colorize(color, text) or ""
 end
 K.QuestTag = QuestTag
@@ -2836,11 +2864,15 @@ local function InstanceMode(cfg)
 				ui:AddGap(2)
 				return
 			end
+			-- lined up under the quest's name
 			local line = K.QuestStartLine(q, UI.OpenQuest and ns.QuestStatus(q.id, q) ~= "other" and function() UI:OpenQuest(d, q.id) end)
-			if line then ui:AddEntry("qline", QLINE_H, line) end
+			if line then
+				line.indent = K.QUEST_DETAIL_X - 14
+				ui:AddEntry("qline", QLINE_H, line)
+			end
 			ui:AddGap(2)
-			AddItems((K.VisibleItems(q.choices or {})))
-			AddItems((K.VisibleItems(q.rewards or {})))
+			AddItems((K.VisibleItems(q.choices or {})), nil, nil, nil, K.QUEST_DETAIL_X)
+			AddItems((K.VisibleItems(q.rewards or {})), nil, nil, nil, K.QUEST_DETAIL_X)
 			ui:AddGap(SECTION_GAP)
 		end
 

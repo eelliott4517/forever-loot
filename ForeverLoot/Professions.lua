@@ -189,6 +189,32 @@ local function HowToLearn(rec, prof)
 	return text
 end
 
+-- Where a material comes from, in a few words: the profession that makes it, else the boss (or
+-- the instance) it drops in; nil when the data doesn't say
+local function MaterialSource(itemID)
+	local crafts, drops = {}, {}
+	for _, s in ipairs(ns.SourcesOf(itemID)) do
+		if s.kind == "craft" then
+			local name = s.profession.name
+			if not crafts[name] then
+				crafts[name] = true
+				crafts[#crafts + 1] = name
+			end
+		elseif s.instance and (s.kind == "boss" or s.kind == "trash" or s.kind == "unconfirmed") then
+			drops[#drops + 1] = s
+		end
+	end
+	if #crafts > 0 then return "made by " .. table.concat(crafts, " or ", 1, math.min(#crafts, 2)) end
+	if #drops == 0 then return nil end
+	local first = drops[1]
+	for _, s in ipairs(drops) do
+		if s.instance ~= first.instance then return first.instance.name .. " and more" end
+	end
+	if #drops == 1 and first.kind == "boss" then return first.boss.name .. ", " .. first.instance.name end
+	return first.instance.name
+end
+K.MaterialSource = MaterialSource
+
 local function MaterialsText(rec)
 	local parts = {}
 	for i = 1, #rec.mats, 2 do
@@ -214,10 +240,10 @@ local function CreateRecipe(parent, width)
 	r.wanted:Hide()
 	K.ItemIcon(r, 28, 24)
 	r.src = Text(r, "GameFontHighlightSmall", "RIGHT")
-	r.src:SetPoint("RIGHT", r, "TOPRIGHT", -8, -13)
+	r.src:SetPoint("RIGHT", r, "TOPRIGHT", K.TEXT_RIGHT or -28, -13)
 	r.src:SetWidth(64)
 	SetTextColor(r.src, C.silver)
-	r.skill = Text(r, "GameFontHighlight", "RIGHT")
+	r.skill = Text(r, "GameFontHighlightSmall", "RIGHT")
 	r.skill:SetPoint("RIGHT", r.src, "LEFT", -8, 0)
 	r.skill:SetWidth(30)
 	r.type = Text(r, "GameFontHighlightSmall", "RIGHT")
@@ -255,7 +281,11 @@ local function CreateRecipe(parent, width)
 			local name, quality = ns.ItemDisplay(id)
 			local have = ns.GetItemCount and ns.GetItemCount(id) or 0
 			local qr, qg, qb = K.HexToRGB(ns.QUALITY_HEX[quality] or "ffffff")
-			GameTooltip:AddDoubleLine(n .. " x " .. name, have > 0 and ("you have " .. have) or " ",
+			-- what you carry, then where it comes from
+			local right = {}
+			if have > 0 then right[#right + 1] = "you have " .. have end
+			right[#right + 1] = MaterialSource(id)
+			GameTooltip:AddDoubleLine(n .. " x " .. name, #right > 0 and table.concat(right, ", ") or " ",
 				qr, qg, qb, C.silver[1], C.silver[2], C.silver[3])
 		end
 
@@ -323,7 +353,8 @@ local function CreateRecipe(parent, width)
 	return r
 end
 
--- data: recipe, prof (its profession), mine (your skill in it, if you have it), owned (Wishlist tab)
+-- data: recipe, prof (its profession), mine (your skill in it, if you have it), owned (Wishlist tab),
+-- group (the group it's listed under on its profession's page)
 local function FillRecipe(r, d)
 	local rec = d.recipe
 	r.itemID = rec.item
@@ -340,10 +371,12 @@ local function FillRecipe(r, d)
 	if rec.makes then name = name .. ns.Colorize(C.silver, "  x" .. rec.makes) end
 	r.name:SetText(name)
 	r.icon:SetTexture(icon)
-	r.type:SetText(typeText or "")
+	-- in a group of potions (or enchants, or anything but gear) the type would only repeat it
+	r.type:SetText(d.group and not GEAR_SLOTS[d.group.key] and "" or typeText or "")
 	r.skill:SetText(rec.skill or "?")
-	SetTextColor(r.skill, SkillColor(rec, d.mine) or C.white)
-	r.src:SetText(rec.src)
+	-- colored by your chance of a skill-up in your own professions, silver in the rest
+	SetTextColor(r.skill, d.mine and (SkillColor(rec, d.mine) or C.white) or C.silver)
+	r.src:SetText(rec.src ~= "Unknown" and rec.src or "")
 
 	r.wanted:SetShown(rec.item ~= nil and ns.Wishlist.IsWanted(rec.item))
 	local badge = (d.owned and K.BADGES.owned) or (rec.status == "changed" and CHANGED) or nil
@@ -405,7 +438,17 @@ local Professions = {
 		"No recipe in any profession matches that.",
 		"Try a material like copper bar, a slot like gloves, a type like leather, or a stat like agility.",
 	},
+	filters = true,
 }
+
+-- My class and Hide Classic go by what a recipe makes, as on the loot tabs; enchants and what
+-- isn't gear (potions, bags, cloth) always show
+local function Shown(rec)
+	if not rec.item then return true end
+	local f = K.Filters()
+	if not (f.myClass or f.hideClassic) or not GEAR_SLOTS[K.SearchInfo(rec.item).slot] then return true end
+	return K.Visible(rec.item)
+end
 
 function Professions.Entries()
 	return professions
@@ -463,16 +506,20 @@ end
 -- group shows it open); recipes keep their skill order inside it
 function Professions.Render(ui, p)
 	local mine = MySkill(p)
-	local sections, byGroup = {}, {}
+	local sections, byGroup, hidden = {}, {}, 0
 	for _, rec in ipairs(p.recipes) do
-		local group = GroupOf(rec)
-		local section = byGroup[group]
-		if not section then
-			section = { group = group, recipes = {} }
-			byGroup[group] = section
-			sections[#sections + 1] = section
+		if Shown(rec) then
+			local group = GroupOf(rec)
+			local section = byGroup[group]
+			if not section then
+				section = { group = group, recipes = {} }
+				byGroup[group] = section
+				sections[#sections + 1] = section
+			end
+			section.recipes[#section.recipes + 1] = rec
+		else
+			hidden = hidden + 1
 		end
-		section.recipes[#section.recipes + 1] = rec
 	end
 	table.sort(sections, function(a, b)
 		if a.group.rank ~= b.group.rank then return a.group.rank < b.group.rank end
@@ -484,12 +531,15 @@ function Professions.Render(ui, p)
 			Count(#section.recipes, "recipe"))
 		if not collapsed then
 			for _, rec in ipairs(section.recipes) do
-				ui:AddEntry("recipe", RECIPE_H, { recipe = rec, prof = p, mine = mine })
+				ui:AddEntry("recipe", RECIPE_H, { recipe = rec, prof = p, mine = mine, group = section.group })
 			end
 		end
 	end
 	if #p.recipes == 0 then
 		ui:AddEntry("note", NOTE_H, { text = "Wowhead lists no recipes for this profession yet." })
+	elseif hidden > 0 then
+		if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+		ui:AddEntry("note", NOTE_H, { text = Count(hidden, "recipe") .. " hidden by the My class / Hide Classic filters." })
 	end
 end
 
@@ -500,7 +550,7 @@ function Professions.Find(filter)
 		local rows, mine = {}, MySkill(p)
 		for _, rec in ipairs(p.recipes) do
 			local extra = rec.item and ns.Wishlist.IsWanted(rec.item) and " wanted wishlist "
-			if K.Matches(RecipeInfo(rec, p), terms, filter, extra) then
+			if K.Matches(RecipeInfo(rec, p), terms, filter, extra) and Shown(rec) then
 				rows[#rows + 1] = { recipe = rec, prof = p, mine = mine }
 			end
 		end
@@ -514,7 +564,7 @@ end
 
 function Professions.AddResults(ui, g)
 	if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
-	if ui:AddSection("s:p:" .. g.entry.key, g.entry.name:upper(), Count(#g.rows, "recipe")) then return end
+	if ui:AddSection("s:p:" .. g.entry.key, g.entry.name, Count(#g.rows, "recipe")) then return end
 	for _, row in ipairs(g.rows) do ui:AddEntry("recipe", RECIPE_H, row) end
 end
 

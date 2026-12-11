@@ -39,6 +39,17 @@ Scenarios (all by default), each for an Alliance Human Rogue at level 20 who has
   pvp-rep          the PvP tab on Warsong Gulch for a level 60 rogue Honored with the Silverwing
                    Sentinels, Honored and Revered open
   pvp-ranks        the PvP tab's rank rewards for a level 60 rank 9 rogue, ranks 8 to 10 open
+  use-todo-later   the Quests tab's first page, its Later section open (instances well above your level)
+  use-quests-search  the Quests tab searching "gloves", its first two groups open: each quest with the
+                   gloves that made it match
+  use-wishlist-slots the Wishlist tab's Everything page with a level 58 warrior's pre-raid gear on it,
+                   by slot, every section open, and a paladin alt in the list
+  use-myclass-warrior the Dungeons tab on Blackrock Depths for a level 58 warrior with My class on,
+                   the Ring of Law open (Savage Gladiator Chain stays)
+  use-prof-lw      the Professions tab on Leatherworking at 140, Gloves and Leather open, the mouse over a
+                   recipe: where each material comes from
+  use-prof-alchemy the Professions tab on Alchemy (not one of yours), Potions open
+  use-prof-filter  the Professions tab on Blacksmithing for a level 60 mage with My class on, its weapons open
 
 Each is written to tools/preview/preview-<scenario>.png: the 880 x 620 window with its shadow
 (and the tooltip), at --scale pixels per UI unit (2 by default; 1 is the game at UI scale 1). Each run
@@ -61,7 +72,9 @@ import art  # noqa: E402
 TOOLS = os.path.dirname(HERE)
 SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dungeons-bosses", "search", "professions", "sets",
              "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd",
-             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks"]
+             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks",
+             "use-todo-later", "use-quests-search", "use-wishlist-slots", "use-myclass-warrior", "use-prof-lw",
+             "use-prof-alchemy", "use-prof-filter"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -256,6 +269,15 @@ if SCENARIO == "raids-barrow" or SCENARIO:match("^pvp") then MOCK.level = 60 end
 if SCENARIO == "pvp-rep" then MOCK.rep[890] = 10500 end
 if SCENARIO == "pvp-ranks" then MOCK.pvpRank = 9 end
 if SCENARIO == "dungeons-new" then MOCK.level = 38 end
+if SCENARIO == "use-wishlist-slots" or SCENARIO == "use-myclass-warrior" then MOCK.classFile, MOCK.level = "WARRIOR", 58 end
+if SCENARIO == "use-prof-filter" then MOCK.classFile, MOCK.level = "MAGE", 60 end
+if SCENARIO == "use-prof-lw" then
+	-- Leatherworking at 140
+	C_SkillInfo.GetNumSkillLines = function() return 1 end
+	C_SkillInfo.GetSkillLineInfo = function(i)
+		if i == 1 then return { name = "Leatherworking", skillID = 165, rank = 140, maxRank = 150, isHeader = false } end
+	end
+end
 for id, name in pairs(MAPS) do MOCK.mapNames[id] = name end
 MOCK.done[65], MOCK.done[132], MOCK.done[135] = true, true, true
 MOCK.log[141] = true
@@ -431,6 +453,57 @@ elseif SCENARIO:match("^professions") or SCENARIO:match("^sets") then
 		HoverRow("recipe", function() n = n + 1; return n == 2 end)
 	elseif SCENARIO == "sets-item" then
 		HoverRow("item", function() return true end)
+	end
+elseif SCENARIO == "use-todo-later" then
+	OpenTab("quests")
+	UI.listRows[1]:Click()
+	UI.sections["t:later"] = true
+	UI:Refresh()
+	for _, e in ipairs(UI.entries) do
+		if e.data and e.data.id == "t:later" then UI.loot:ScrollTo(math.max(0, e.y - 200)) end
+	end
+elseif SCENARIO == "use-quests-search" then
+	OpenTab("quests")
+	UI.searchBox:SetText("gloves")
+	for i = 1, 2 do if UI.sectionIds[i] then UI.searchSections[UI.sectionIds[i]] = true end end
+	UI:Refresh()
+elseif SCENARIO == "use-wishlist-slots" then
+	for _, name in ipairs({ "Savage Gladiator Chain", "Devilsaur Gauntlets", "Devilsaur Leggings", "Truestrike Shoulders",
+		"Cadaverous Walkers", "Bloodmail Boots", "Black Dragonscale Shoulders", "Wristguards of Stability", "Blackhand's Breadth",
+		"Hand of Justice", "Mark of Fordring", "Painweaver Band", "Rockslicer" }) do
+		local ok, id = pcall(ItemNamed, name)
+		if ok then ns.Wishlist.Toggle(id) end
+	end
+	ns.db.chars["Brenna-Dreamscythe"] = { class = "PALADIN", level = 60, wishlist = { [ItemNamed("Savage Gladiator Chain")] = true }, owned = {} }
+	OpenTab("wishlist")
+	UI.listRows[1]:Click()
+	for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
+	UI:Refresh()
+elseif SCENARIO == "use-myclass-warrior" then
+	local BRD = ns.DungeonByKey.BRD
+	UI:Select(BRD)
+	UI.toggles.myClass:Click()
+	for _, id in ipairs(UI.sectionIds) do
+		if id:find("Ring of Law", 1, true) then UI.sections[id] = true end
+	end
+	UI:Refresh()
+elseif SCENARIO:match("^use%-prof") then
+	OpenTab("professions")
+	local want = ({ ["use-prof-lw"] = "Leatherworking", ["use-prof-alchemy"] = "Alchemy", ["use-prof-filter"] = "Blacksmithing" })[SCENARIO]
+	for _, p in ipairs(ns.Professions) do if p.name == want then UI:Select(p) end end
+	if SCENARIO == "use-prof-filter" then UI.toggles.myClass:Click() end
+	local groups = ({ ["use-prof-lw"] = { "Gloves", "Leather" }, ["use-prof-alchemy"] = { "Potions" },
+		["use-prof-filter"] = { "One-Hand Weapons" } })[SCENARIO]
+	for _, e in ipairs(UI.entries) do
+		for _, g in ipairs(groups) do if e.kind == "wing" and e.data.text == g then UI.sections[e.data.id] = true end end
+	end
+	UI:Refresh()
+	for _, e in ipairs(UI.entries) do
+		if e.kind == "wing" and e.data.text == groups[1] then UI.loot:ScrollTo(e.y) break end
+	end
+	if SCENARIO == "use-prof-lw" then
+		local n = 0
+		HoverRow("recipe", function(r) n = n + 1; return n == 3 end)
 	end
 else
 	error("no scenario " .. tostring(SCENARIO))

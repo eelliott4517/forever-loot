@@ -120,7 +120,13 @@ for class, list in pairs(SPECS) do
 	for i, s in ipairs(list) do
 		local wants = {}
 		for key in s[3]:gmatch("%S+") do wants[key] = true end
-		local spec = { key = s[1], name = s[2], wants = wants, order = i }
+		-- what makes it wear a lighter armor type: its wants, but Intellect and Spirit only for a
+		-- spec that casts (a hunter's Intellect doesn't put it in a cloth belt)
+		local lighter = {}
+		for key in pairs(wants) do
+			if (key ~= "int" and key ~= "spi") or wants.sp or wants.heal then lighter[key] = true end
+		end
+		local spec = { key = s[1], name = s[2], wants = wants, lighter = lighter, order = i }
 		list[i] = spec
 		byClass[class][spec.key] = spec
 	end
@@ -138,16 +144,54 @@ function Spec.Current()
 	return key and class and byClass[class] and byClass[class][key] or nil
 end
 
+-- The stats that decide who an item is for: its equip stats when it has any, else its core stats
+local function Deciding(itemID)
+	local stats = Spec.StatsOf(itemID)
+	return next(stats.equip) and stats.equip or stats.core
+end
+
 -- Whether an item's stats suit a spec. Its equip stats decide when it has any: one the spec
 -- wants keeps it. Otherwise its core stats do. An item with neither (no stats, only Stamina,
 -- armor or resistances) suits everyone.
 function Spec.Fits(itemID, spec)
 	if not spec then return true end
-	local stats = Spec.StatsOf(itemID)
-	local decide = next(stats.equip) and stats.equip or stats.core
+	local decide = Deciding(itemID)
 	if not next(decide) then return true end
 	for key in pairs(decide) do
 		if spec.wants[key] then return true end
+	end
+	return false
+end
+
+-- What makes lighter armor someone's. Forever's tooltips say "chance to hit" and "critical
+-- strike" for spells too, so on an item with a caster's stat those two don't count (a cloth belt
+-- with Intellect and hit isn't a rogue's); elsewhere they do (Mask of the Unforgiven). Its equip
+-- stats decide when any are left, else its core stats.
+local SHARED = { crit = true, hit = true }
+local CASTER = { int = true, spi = true, sp = true, heal = true, spdmg = true, arcane = true, fire = true, frost = true,
+	holy = true, nature = true, shadow = true, mp5 = true, scrit = true, shit = true, spen = true }
+local function MainStats(itemID)
+	local stats, out, caster = Spec.StatsOf(itemID), {}, false
+	for _, set in ipairs({ stats.equip, stats.core }) do
+		for key in pairs(set) do
+			if CASTER[key] then caster = true end
+		end
+	end
+	for key in pairs(stats.equip) do
+		if not (caster and SHARED[key]) then out[key] = true end
+	end
+	if next(out) then return out end
+	return stats.core
+end
+
+-- Whether one of the specs would wear an item of a lighter armor type than its own for its
+-- stats: Devilsaur's Attack Power for a warrior, not a cloth belt with Intellect. An item with no
+-- stats at all is no one's pick here.
+function Spec.Wanted(itemID, specs)
+	for key in pairs(MainStats(itemID)) do
+		for _, spec in ipairs(specs) do
+			if spec.lighter[key] then return true end
+		end
 	end
 	return false
 end
@@ -200,12 +244,27 @@ local function PlayerLevel()
 end
 Spec.PlayerLevel = PlayerLevel
 
--- Whether armor of `kind` is the right type for a class when it wears the item: from the
--- level the item needs, or yours if that's higher. A level 60 warrior skips mail; a level 25
--- one still sees the plate that needs 40.
+local ARMOR_RANK = { cloth = 1, leather = 2, mail = 3, plate = 4 }
+
+-- Whether a class should see armor of `kind`. The type it wears by the item's level (or yours,
+-- if that's higher) always shows: a level 25 warrior sees the plate that needs 40. Heavier armor
+-- never does. Lighter armor shows only when it needs level 40 or more and has a stat the picked
+-- spec wants (any of the class's specs, with none picked): Devilsaur leather for a level 58 warrior, not the
+-- mail he outgrew or a mail robe with Intellect.
 function Spec.RightArmor(itemID, class, kind)
-	local want = Spec.ArmorAt(class, math.max(PlayerLevel(), Spec.RequiredLevel(itemID) or 1))
-	return want == nil or kind == want
+	local level = Spec.RequiredLevel(itemID) or 1
+	local want = Spec.ArmorAt(class, math.max(PlayerLevel(), level))
+	if want == nil or kind == want then return true end
+	if (ARMOR_RANK[kind] or 0) > (ARMOR_RANK[want] or 0) or level < 40 then return false end
+	local spec = Spec.Current()
+	if spec and byClass[class] and byClass[class][spec.key] == spec then return Spec.Wanted(itemID, { spec }) end
+	return Spec.Wanted(itemID, Spec.ForClass(class))
+end
+
+-- Whether a class has armor lighter than its own to show (cloth wearers don't)
+function Spec.HasLighterArmor(class)
+	local top = Spec.ArmorAt(class, 60)
+	return top ~= nil and (ARMOR_RANK[top] or 0) > 1
 end
 
 ----------------------------------------------------------------------

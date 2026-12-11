@@ -421,9 +421,11 @@ check(#notes > 0, "bosses left empty by the filter say so")
 UI:ToggleFilter("hideClassic")
 MOCK.class = { "Warrior", "WARRIOR", 1 }
 
--- The toggles only show on tabs with loot
+-- The toggles only show on tabs with gear (Professions too, for what a recipe makes)
+UI:SetMode("wishlist")
+check(not UI.toggles.myClass:IsShown(), "no loot filters on the Wishlist")
 UI:SetMode("professions")
-check(not UI.toggles.myClass:IsShown(), "no loot filters on Professions")
+check(UI.toggles.myClass:IsShown(), "loot filters on Professions")
 UI:SetMode("dungeons")
 check(UI.toggles.myClass:IsShown() and UI.toggles.hideClassic:IsShown(), "loot filters on Dungeons")
 
@@ -594,7 +596,18 @@ ns.char.filters.spec = "retribution"
 check(K.Visible(19137) and not K.Visible(18824), "Retribution the other way round")
 ns.char.filters.spec = nil
 check(K.Visible(19137) and K.Visible(18824), "any spec shows both")
-check(not Spec.RightArmor(19137, "WARRIOR", "mail") and Spec.RightArmor(19137, "WARRIOR", "plate"), "a level 60 warrior wears plate")
+check(Spec.RightArmor(19137, "WARRIOR", "plate"), "a level 60 warrior wears plate")
+-- lighter armor: pre-raid pieces with stats he wants stay (Devilsaur Gauntlets, Savage Gladiator
+-- Chain), outgrown leveling mail doesn't
+check(Spec.RightArmor(15063, "WARRIOR", "leather") and Spec.RightArmor(11726, "WARRIOR", "mail"),
+	"and still sees Devilsaur Gauntlets and Savage Gladiator Chain")
+local levelingMail
+for id, e in pairs(ns.Items) do
+	local req
+	for _, line in ipairs(e[7] or {}) do req = req or tonumber(line:match("^Requires Level (%d+)")) end
+	if e[3] == "Mail Chest" and req and req < 40 and not e[8] and (not levelingMail or id < levelingMail) then levelingMail = id end
+end
+check(levelingMail and not Spec.RightArmor(levelingMail, "WARRIOR", "mail"), "but not mail he outgrew", levelingMail)
 MOCK.level = 20
 check(Spec.RightArmor(1, "WARRIOR", "mail") and Spec.ArmorAt("HUNTER", 20) == "leather" and Spec.ArmorAt("HUNTER", 40) == "mail",
 	"and mail before 40, as hunters wear leather")
