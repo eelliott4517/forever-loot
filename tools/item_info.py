@@ -168,6 +168,15 @@ def parse(data):
     return out
 
 
+DROPPED_BY = re.compile(r'<div class="whtt-extra whtt-droppedby">Dropped by: (.*?)</div>', re.S)
+
+
+def dropped_by(e):
+    """The NPC a cache entry's tooltip says drops the item (Wowhead's "Dropped by" line), or None"""
+    m = e and DROPPED_BY.search((e.get("raw") or {}).get("tooltip") or "")
+    return strip_tags(m.group(1)) if m else None
+
+
 def entry(data, fetched):
     """A cache entry: the parsed fields plus what they came from."""
     e = parse(data)

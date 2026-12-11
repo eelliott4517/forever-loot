@@ -68,7 +68,12 @@ for _, st in ipairs(ns.Sets) do check(st.ilvl == nil, "no item level on set " ..
 local R = ns.DungeonByKey
 check(#ns.Raids == 9, "9 raids (" .. #ns.Raids .. ")")
 check(R.BARROW and R.BARROW.isNew and R.BARROW.size == 10 and #R.BARROW.bosses >= 8, "The Barrow Deeps")
-check(R.HYJAL and R.HYJAL.isNew and R.HYJAL.size == 20 and #R.HYJAL.bosses == 13, "Hyjal Summit")
+local function RealBosses(d)
+	local n = 0
+	for _, b in ipairs(d.bosses) do if not (b.trash or b.unconfirmed) then n = n + 1 end end
+	return n
+end
+check(R.HYJAL and R.HYJAL.isNew and R.HYJAL.size == 20 and RealBosses(R.HYJAL) == 13, "Hyjal Summit")
 check(R.ONY and R.ONY.status == "forever" and R.ONY.size == 40 and not R.ONY.isNew, "Onyxia's Lair is in Forever")
 for _, k in ipairs({ "MC", "BWL", "ZG", "AQ20", "AQ40", "NAXX" }) do
 	check(R[k] and R[k].status == "classic" and R[k].isRaid, "Classic raid " .. k)
@@ -90,6 +95,7 @@ local horse = BossOf(R.NAXX, "The Four Horsemen")
 check(horse and Has(horse.loot, 22691), "Four Horsemen chest (Corrupted Ashbringer)")
 local ony = BossOf(R.ONY, "Onyxia")
 check(ony and Has(ony.loot, 17068), "Onyxia drops Deathbringer")
+check(ony and Has(ony.loot, 279047) and not Has(ony.loot, 16921), "Onyxia has Forever's loot, not Classic's Tier 2 helms")
 check(ns.BossByNPC[11502] == rag and rag.dungeon == R.MC, "raid bosses indexed for recorded loot")
 local total = 0
 for _, r in ipairs(ns.Raids) do
@@ -189,16 +195,14 @@ check(Count("boss") == 3, "opening a quarter shows its 3 bosses (" .. Count("bos
 
 UI:Select(R.HYJAL)
 OpenAll()
-check(Count("note") == 13, "each Hyjal boss says it has no drops yet (" .. Count("note") .. ")")
+check(Count("note") == 0, "every Hyjal boss has drops (" .. Count("note") .. " say none yet)")
 check(UI.header.wowhead == nil, "no Wowhead button")
 
 UI:Select(R.BARROW)
 OpenAll()
-local shard
-for _, e in ipairs(UI.entries) do
-	if e.kind == "item" and e.data.itemID == 277174 then shard = e.data end
-end
-check(shard and shard.hint == "Khalith the Dreadspinner", "Barrow Deeps shard points at its boss")
+check(Count("note") == 3, "the three Barrow Deeps bosses with no loot listed say so (" .. Count("note") .. ")")
+local khalith = BossOf(R.BARROW, "Khalith the Dreadspinner")
+check(khalith and Has(khalith.loot, 277174), "Barrow Deeps shard drops from its boss")
 
 -- A painted Classic-only raid item shows its bundled stats
 UI:Select(R.MC)

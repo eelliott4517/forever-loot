@@ -3,14 +3,19 @@
 Same shape as dungeons.py, plus:
   size      players
   status    "new" (new in Forever), "forever" (a Classic raid that is in Forever) or
-            "classic" (a Classic raid Forever hasn't announced)
+            "classic" (a Classic raid Forever hasn't opened)
   map       instance map id (for recording your own loot)
   objects   on a boss: loot containers credited to it (e.g. Majordomo's chest)
+  tbc       the raid's wowtbc.gg loot table page(s), {slug: wing or None}, as in dungeons.py. A raid
+            with one takes Forever's own loot from it; Wowhead Classic's drops for it are kept only
+            where Wowhead's Forever data still credits them to the same boss (build_data.py).
 
-Sources (checked 2026-09-25):
-  Forever raids: Wowhead "Forever Raids Overview" guide (raids, sizes, Dec 9 unlock) and
-  Blizzard Watch "Who are the raid bosses of World of Warcraft: Forever?" (datamined boss
-  names, matched by wowclassicforever.info). No loot is announced for the new raids yet.
+Sources:
+  Forever raids (open since Dec 9, 2026): wowtbc.gg's Forever raid loot tables (2026-12-11), which list
+  only The Barrow Deeps, Hyjal Summit and Onyxia's Lair. Boss names are wowtbc.gg's, checked against
+  the "Dropped by" lines of Wowhead's Forever item tooltips and warcraft.wiki.gg's raid pages; where
+  those differ the other names are kept as aliases. The boss order is the datamined one (Blizzard
+  Watch, matching wowclassicforever.info, 2026-09-25).
   Classic raids: boss lists and loot from Wowhead Classic; Forever still has these zones.
 """
 
@@ -19,18 +24,24 @@ from dungeons import w
 SUMMON = "Summoned"
 
 RAIDS = [
-    # ---------------------------------------------------------------- Forever (unlock Dec 9, 2026)
+    # ---------------------------------------------------------------- Forever (open since Dec 9, 2026)
     dict(key="BARROW", name="The Barrow Deeps", zones=[], size=10, status="new", levels=(60, 60),
          location="Mount Hyjal, plus two other entrances", aliases=["Barrow Deeps"],
-         bosses=["Deepscar Matriarch", "Elder Tangleclaw", "Khalith the Dreadspinner", "Well of Sorrow", "Amethrax",
-                 "Del'lynar Songwood", "Ravus and Darlissa", "Sonya Darkhallow"]),
+         tbc={"barrow-deeps": None},
+         # Chillhowl was datamined as the Deepscar Matriarch (the wiki still lists it so); wowtbc.gg
+         # and Wowhead's tooltips (its drops and the Corrupted Chillhowl Shard) say Chillhowl
+         bosses=[dict(name="Chillhowl", aliases=["Deepscar Matriarch"]), "Elder Tangleclaw", "Khalith the Dreadspinner",
+                 "Well of Sorrow", "Amethrax", "Del'lynar Songwood", "Ravus and Darlissa", "Sonya Darkhallow"]),
     dict(key="HYJAL", name="Hyjal Summit", zones=[], size=20, status="new", levels=(60, 60),
-         location="Mount Hyjal",
-         bosses=["Bandalar", "Ancient of Decay", "Time-Lost Battalion", "Sylvestris Dusksong", "Old Gloomlurker",
+         location="Mount Hyjal", tbc={"hyjal-summit": None},
+         # Wowhead's tooltips and the wiki's page title say "Bandalar, Summit Guardian"; the wiki spells
+         # Sylvestris "Sylvesteris" (with no page), where wowtbc.gg and Wowhead agree with the name here
+         bosses=[dict(name="Bandalar", aliases=["Bandalar, Summit Guardian"]), "Ancient of Decay",
+                 "Time-Lost Battalion", dict(name="Sylvestris Dusksong", aliases=["Sylvesteris Dusksong"]), "Old Gloomlurker",
                  "Gharalis the Abyssal", "Kathris the Haunted", "Anara Chillwind", "Elder Minderel",
                  "Tracker Stillwind", "Council of Thorns", "Nythus the Dreambound", "The Wild King"]),
     dict(key="ONY", name="Onyxia's Lair", zones=[2159], map=249, size=40, status="forever", levels=(60, 60),
-         location="Dustwallow Marsh",
+         location="Dustwallow Marsh", tbc={"onyxia-s-lair": None},
          bosses=[dict(name="Onyxia", npc=[10184, 268401], aliases=["Onyxia Prime"])]),
 
     # ---------------------------------------------------------------- Classic raids
