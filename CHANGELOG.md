@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.0
+
+- **My class knows your level and spec.** It keeps the armor you'd wear by an item's level: a level 60 Warrior sees plate and no mail, a level 25 one sees mail for now and the plate it gets at 40 (Hunters and Shamans the same with leather and mail). Pick your spec in the new dropdown beside it and it also hides gear whose stats only other specs want: Strength plate for a Holy paladin, +healing robes for a Shadow priest. Gear with no stats, or only Stamina, armor and resistances, always shows.
+- **Compare with what you wear.** Press Shift over an item for the game's compare tooltips; items the server hasn't sent get a "You wear" line instead. With Pawn installed, its upgrades get the bags' green arrow on their icon.
+- **A wishlist your alts share.** Each character's wishlist is copied account-wide: your alts' lists are on the Wishlist tab under your own, and item tooltips everywhere say when an alt wants an item, and when it has it.
+- **Group sync.** In a party or raid, your wishlist goes to everyone with Forever Loot and theirs comes to you, so item tooltips, the loot window and rolls say who in the group wants a drop. It waits out encounters and combat. `/fl sync off` keeps yours private.
+- **Your own drop rates.** Boss kills you're there for are counted, so a drop's tooltip says "You've seen it drop 2 times in 7 kills (1 in 3.5)". `/fl export` gives your kills and drops as one line to copy: paste it into an issue on GitHub to help fill in the loot tables.
+- **Forever's raid loot.** The Barrow Deeps, Hyjal Summit and Onyxia's Lair (open since December 9) have their Forever loot from wowtbc.gg: 10 drops plus a shard for each of five Barrow Deeps bosses, 13 Hyjal bosses' loot with 34 more drops not yet tied to a boss, and Onyxia's new table in place of her Classic one. Deepscar Matriarch is now Chillhowl, the name wowtbc.gg and Wowhead give the boss.
+- Every item's stats were checked against Wowhead's Forever database again (Dec 11).
+
 ## 1.13.0
 
 - **Loot for every dungeon.** The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold and Shaper's Terrace have their bosses, in the order you meet them with their rares marked, and their loot. The older dungeons get the drops found since the last update (19 more in Zul'Farrak, 12 in Stratholme, and more in Uldaman, Scholomance, Blackrock Depths and others), and 17 items under "Boss not confirmed" now have their boss.

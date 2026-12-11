@@ -33,6 +33,7 @@ Scenarios (all by default), each for an Alliance Human Rogue at level 20 who has
                    picked, its first boss open, Pawn calling one drop an upgrade and the mouse over it: your
                    drop rate there, and an alt and two people in the group who want it
   wishlist-alt     the Wishlist tab on an alt's wishlist (a level 60 mage's), every section open
+  raids-barrow     the Raids tab on The Barrow Deeps for a level 60 rogue instead, its first boss open
 
 Each is written to tools/preview/preview-<scenario>.png: the 880 x 620 window with its shadow
 (and the tooltip), at --scale pixels per UI unit (2 by default; 1 is the game at UI scale 1). Each run
@@ -55,7 +56,7 @@ import art  # noqa: E402
 TOOLS = os.path.dirname(HERE)
 SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dungeons-bosses", "search", "professions", "sets",
              "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd",
-             "raids-spec", "wishlist-alt"]
+             "raids-spec", "wishlist-alt", "raids-barrow"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -246,6 +247,7 @@ MOCK.Measure = function(font, text, width, spacing) return MEASURE(font, text, w
 MOCK.side, MOCK.classFile, MOCK.raceID, MOCK.level = "Alliance", "ROGUE", 1, 20
 if SCENARIO == "quests-class" then MOCK.classFile, MOCK.level = "PALADIN", 58 end
 if SCENARIO == "raids-spec" then MOCK.classFile, MOCK.level = "PALADIN", 60 end
+if SCENARIO == "raids-barrow" then MOCK.level = 60 end
 if SCENARIO == "dungeons-new" then MOCK.level = 38 end
 for id, name in pairs(MAPS) do MOCK.mapNames[id] = name end
 MOCK.done[65], MOCK.done[132], MOCK.done[135] = true, true, true
@@ -353,6 +355,10 @@ elseif SCENARIO == "raids-spec" then
 	ns.Group.members.Torvik = { class = "WARRIOR", items = { [target] = true }, time = time() }
 	OpenFirstBoss(MC)
 	HoverRow("item", function(r) return r.itemID == target end)
+elseif SCENARIO == "raids-barrow" then
+	OpenTab("raids")
+	UI:Select(ns.DungeonByKey.BARROW)
+	OpenFirstBoss(ns.DungeonByKey.BARROW)
 elseif SCENARIO == "wishlist-alt" then
 	local wanted = {}
 	for _, name in ipairs({ "Arcanist Crown", "Robe of Volatile Power", "Azuresong Mageblade", "Talisman of Ephemeral Power",

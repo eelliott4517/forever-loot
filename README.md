@@ -4,7 +4,7 @@ A WoW: Forever addon with dungeon and raid loot tables, dungeon quests, item set
 
 - Click the minimap button (or type `/fl`) to open it. The window looks like Rep Planner and Trainer Locator, which take their look from Forever's character window: the game's portrait frame over the character window's dark wood backdrop, the list on the left and the open dungeon (or set, profession or search) on the right, in the game's own fonts and colors. Each dungeon and raid in the list has its picture (the Encounter Journal's art, or Forever's own loading screen for its new dungeons), and each boss has its Encounter Journal portrait, or one the game draws from its model. Sections sit on the Reputation tab's list plates, and everything that opens has a plus or minus. Hover the name at the top for where its data comes from. The tabs hang below it: Dungeons, Raids, Quests, Sets, Professions and Wishlist. Drag the title bar to move it.
 - **Dungeons** are sorted by level. Level ranges are colored by how hard the dungeon is for you, as the quest log colors quests; dungeons at your level have gold names.
-- **Raids** has Forever's new raids (The Barrow Deeps and Hyjal Summit), Onyxia's Lair, and the Classic raids: Molten Core, Blackwing Lair, Zul'Gurub, Ruins and Temple of Ahn'Qiraj, and Naxxramas. The list shows each raid's size, and Classic marks Classic raids Forever hasn't announced.
+- **Raids** has Forever's new raids (The Barrow Deeps and Hyjal Summit) and Onyxia's Lair, open since December 9, 2026, with their Forever loot, and the Classic raids: Molten Core, Blackwing Lair, Zul'Gurub, Ruins and Temple of Ahn'Qiraj, and Naxxramas. The list shows each raid's size, and Classic marks Classic raids Forever hasn't opened.
 - **Everything starts collapsed.** Click a header to open it, click again to close it, and shift-click any header to open or close every section at once (the bosses inside wings too). Closed headers say how many items or quests they hold. What you open stays open while you're logged in.
 - Click a dungeon or raid to see its bosses, then click a boss for its drops. Each boss's portrait has its level in the corner, colored by how hard it is for you as the quest log colors quests, or a skull for a raid boss the game shows as "??". Its quests are in the **Quests** section at the bottom (quests for the other faction are left out): click one for where it starts and its rewards. Each quest has the mark a quest giver would show you (a yellow "!" you can pick it up, a grey one not yet, a "?" in your log, a check once it's done). An open quest has a line saying who starts it, where, and how many quests come before it; click that line for the whole chain on the Quests tab.
 - **Quests** is every dungeon and raid quest with how to get it. Its first page, "Quests you can do", lists the quests you can pick up, have in your log, or can work toward now, with the next quest to pick up under each (grey quests too easy for you are left out). Pick a dungeon or raid for all of its quests: click one to see where it starts and where to turn it in, its optional lead-in, every quest before it in order with your progress on each, and its rewards. The pin button next to a quest giver puts the game's map pin (and its arrow in the world) on them, and a TomTom arrow when TomTom is installed. Quests you can't take (another faction, race or class) are left out, and one that needs reputation or a profession skill says which. In the list, the icons right of a dungeon's or raid's name are the classes with a quest of their own there (your faction's classes); with My class on, only your class's icon shows. The page updates as your quest log changes.
@@ -19,10 +19,10 @@ A WoW: Forever addon with dungeon and raid loot tables, dungeon quests, item set
 
 ## Where the data comes from
 
-WoW addons can't go online, so the loot data is bundled in `ForeverLoot/Data.lua` from four sites (wowtbc.gg, warcraft.wiki.gg and item stats pulled 2026-11-21, Wowhead's zone and quest pages 2026-10-08):
+WoW addons can't go online, so the loot data is bundled in `ForeverLoot/Data.lua` from four sites (wowtbc.gg's raid loot and Wowhead's item tooltips pulled 2026-12-11, wowtbc.gg's dungeons and warcraft.wiki.gg 2026-11-21, Wowhead's zone and quest pages 2026-10-08):
 
 1. **Wowhead**: Forever and Classic drop tables, Forever level ranges, each dungeon's and raid's quests, the Hall of Thanes guide, a Ruins of Lordaeron boss/loot comment, and the First Mate Band news post.
-2. **wowtbc.gg**: Forever loot tables for every dungeon, Forever's own included. These have the Classic Era boss tables, the new Forever drops players have found so far, Classic drop chances, and more dungeon quests. The wing level ranges (Scarlet Monastery, Dire Maul, Blackrock Spire) also come from here.
+2. **wowtbc.gg**: Forever loot tables for every dungeon, Forever's own included, and for the three raids Forever has opened. These have the Classic Era boss tables, the new Forever drops players have found so far, Classic drop chances, and more dungeon quests. The wing level ranges (Scarlet Monastery, Dire Maul, Blackrock Spire) also come from here.
 3. **warcraft.wiki.gg**: Forever's own dungeons and raids: their bosses in the order you meet them, which are rares, each boss's level, and their boss and trash loot tables, read through the wiki's API (`tools/wiki.py`).
 4. **Mobalytics**: a few Forever drops the other sites don't have yet (Satyrskin Cloak from Bazzalan in Ragefire Chasm; Nightskulker Ring from Targorr the Dread and Repurposed Rack from Hamhock in The Stockade).
 
@@ -32,16 +32,16 @@ Every item is checked against Wowhead's Forever database, and the item rows are 
 
 - **Classic** (grey): Classic loot that isn't in Forever's game data, so Forever may have replaced it. These use the bundled Classic icon and stats, and link to Wowhead Classic.
 - **Seen** (blue): recorded from your own loot (see below).
-- No tag: in Forever's game data, whether Forever added it or kept it from Classic. A percentage is the Classic drop chance. Items in a "Boss not confirmed" section are datamined on Wowhead but no site has tied them to a boss yet. They're grouped by the block of item IDs Blizzard used for that dungeon, and the tooltip names a boss when the item's name points to one.
+- No tag: in Forever's game data, whether Forever added it or kept it from Classic. A percentage is the Classic drop chance. Items in a "Boss not confirmed" section are datamined on Wowhead, or listed by wowtbc.gg without a boss: no site has tied them to a boss yet. They're grouped by the block of item IDs Blizzard used for that dungeon, and the tooltip names a boss when the item's name points to one.
 
 Item sets come from the item tooltips: a set is listed when one of its pieces is in the loot or quest rewards or a profession makes it, and every piece of it is bundled. Forever's tier sets list their pieces and the crafted Artisan's Tier versions of them. Set bonuses are Forever's where Wowhead's Forever database has the set.
 
 Every item's stats are bundled from Wowhead too (Forever stats where Wowhead has them, Classic stats otherwise). The server doesn't always send data for dungeon items, so the addon shows the bundled stats until the game provides its own, then switches to the game's tooltip.
 
-### Raids (pulled 2026-10-08)
+### Raids (pulled 2026-12-11)
 
-- **The Barrow Deeps** (10 players), **Hyjal Summit** (20) and **Onyxia's Lair** (40) unlock on December 9, 2026. The two new raids' boss names are datamined (Blizzard Watch, matching wowclassicforever.info), and nobody has published their loot yet. The Barrow Deeps lists five datamined shards named after its bosses.
-- **Onyxia's Lair** shows Onyxia's Classic loot until her Forever loot is known.
+- **The Barrow Deeps** (10 players), **Hyjal Summit** (20) and **Onyxia's Lair** (40) opened on December 9, 2026. Their loot is wowtbc.gg's Forever raid tables. In The Barrow Deeps, Chillhowl (the wiki's Deepscar Matriarch), Khalith the Dreadspinner, Elder Tangleclaw, Well of Sorrow and Amethrax each drop 10 items plus a Corrupted Shard of their own; Del'lynar Songwood, Ravus and Darlissa and Sonya Darkhallow have no drops listed yet. Hyjal Summit has 13 bosses' loot, and 34 more drops wowtbc.gg lists without a boss under "Boss not confirmed".
+- **Onyxia's Lair** has Forever's loot: wowtbc.gg's table, plus the drops whose Forever tooltips still name Onyxia (her head, Sinew, Scale, the Ancient Cornerstone Grimoire and Draconic for Dummies). Her Classic Tier 2 helms are gone.
 - **The Classic raids** use Wowhead Classic's drop tables plus each boss's page, which gives drop chances from recorded kills. Chest loot is credited to its boss (Majordomo Executus and the Four Horsemen). The random world blues that Onyxia, Ragnaros and Nefarian also roll are left out.
 - Items Forever's game data doesn't have are tagged CLASSIC, as with dungeons. A few say Wowhead only has Season of Discovery's version of their stats.
 
@@ -91,7 +91,8 @@ tools/item_info.py  Wowhead tooltip API client; caches raw tooltips in tools/cac
 tools/scrape_template.js  the browser scrape of Wowhead (refresh.py fills in the pages to fetch)
 tools/raw/wowhead.json    its output: zone loot and quests, raid boss pages, quest lookups, new items,
                     the quest pages of Forever's own quests, and the items that start quests
-tools/raw/wowtbc/   wowtbc.gg page data (https://wowtbc.gg/page-data/warcraftforever/loot-tables/dungeons/<slug>/page-data.json)
+tools/raw/wowtbc/   wowtbc.gg page data (https://wowtbc.gg/page-data/warcraftforever/loot-tables/dungeons/<slug>/page-data.json,
+                    and raids/<slug>/ in tools/raw/wowtbc/raids/)
 tools/raw/*.json    older scrapes; build_data.py uses them for any page wowhead.json lacks
 tools/package.py    builds dist/ForeverLoot-<version>.zip (CurseForge: only the addon folder at the top level)
                     and dist/ForeverLoot-<version>-Windows-installer.zip (addon + double-click installer)

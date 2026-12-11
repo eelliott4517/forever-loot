@@ -94,7 +94,7 @@ local function Describe(s)
 	elseif s.kind == "trash" then
 		return "Trash mobs", "Drops from trash in " .. where .. "."
 	elseif s.kind == "unconfirmed" then
-		return "Boss unconfirmed", "Datamined for " .. where .. "; no site has confirmed the boss yet."
+		return "Boss unconfirmed", "Found in " .. where .. "; no site has confirmed the boss yet."
 	elseif s.kind == "quest" then
 		return "Quest reward", "Reward from the quest " .. s.quest.name .. " (" .. where .. ")."
 	end
