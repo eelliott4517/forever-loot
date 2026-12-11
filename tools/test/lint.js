@@ -27,7 +27,8 @@ const KNOWN = new Set(`
   GetRealmName RAID_CLASS_COLORS LOCALIZED_CLASS_NAMES_MALE GetInventoryItemLink PawnShouldItemLinkHaveUpgradeArrow
   C_AddOns GetAddOnMetadata date C_ChatInfo IsInGroup IsInRaid GetNumGroupMembers Ambiguate
   LE_PARTY_CATEGORY_INSTANCE LE_PARTY_CATEGORY_HOME
-  ipairs pairs type tostring tonumber select math table string next error pcall
+  ipairs pairs type tostring tonumber select math table string next error pcall setmetatable
+  InCombatLockdown
 `.split(/\s+/).filter(Boolean));
 
 let failed = false;

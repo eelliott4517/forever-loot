@@ -429,14 +429,30 @@ function Quests.Render(ui, d)
 	end
 end
 
--- What a quest's search looks at: its name, who starts and ends it, their zones
+-- Each quest's dungeon or raid, for its search words
+local questPlace
+local function PlaceOf(q)
+	if not questPlace then
+		questPlace = {}
+		for _, list in ipairs({ ns.Dungeons, ns.Raids or {} }) do
+			for _, d in ipairs(list) do
+				for _, e in ipairs(d.quests or {}) do questPlace[e] = d end
+			end
+		end
+	end
+	return questPlace[q]
+end
+
+-- What a quest's search looks at: its name, who starts and ends it, their zones, and its dungeon's
+-- or raid's names ("strat" lists Stratholme's quests)
 local function QuestWords(q)
 	local info = q.id and ns.QuestInfo[q.id]
 	local words = { q.name }
 	for _, giver in ipairs({ info and info.from, info and info.to }) do
 		if giver then words[#words + 1] = ns.QuestGiverText(giver) end
 	end
-	return K.Simplify(table.concat(words, " "))
+	local d = PlaceOf(q)
+	return K.Simplify(table.concat(words, " ")) .. (d and K.PlaceWords(d) or "")
 end
 
 function Quests.Find(filter)
@@ -480,21 +496,9 @@ end
 
 UI:RegisterMode(Quests)
 
--- Opens a quest on its instance's page in this tab, its section open and at the top
+-- Opens a quest on its instance's page in this tab, its section open and at the top (Back returns)
 function UI:OpenQuest(d, key)
-	if not (self.frame and self.frame:IsShown()) then self:Show() end
-	if self:IsSearching() then self:ResetFilter() end
-	local id = "q:" .. d.key .. ":" .. key
-	self.sections[id] = true
-	self:SetMode("quests", true)
-	self:Select(d)
-	for _, e in ipairs(self.entries or {}) do
-		if e.data and e.data.id == id then
-			self.loot:ScrollTo(e.y)
-			self:Paint()
-			break
-		end
-	end
+	return self:Jump({ mode = "quests", entry = d, id = "q:" .. d.key .. ":" .. key })
 end
 
 -- Quest progress changes what each quest's status is: redraw the open page (once, when the burst

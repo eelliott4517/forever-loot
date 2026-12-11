@@ -39,6 +39,14 @@ Scenarios (all by default), each for an Alliance Human Rogue at level 20 who has
   pvp-rep          the PvP tab on Warsong Gulch for a level 60 rogue Honored with the Silverwing
                    Sentinels, Honored and Revered open
   pvp-ranks        the PvP tab's rank rewards for a level 60 rank 9 rogue, ranks 8 to 10 open
+  nav-tip          the Dungeons tab searching "vancleef", its group open, the mouse over Blackened Defias
+                   Armor: the tooltip's last line says a click goes to Edwin VanCleef
+  nav-jump         nav-tip clicked: The Deadmines with only Edwin VanCleef open, the armor's row lit, Back
+                   and the "Quests (N)" link in the header
+  nav-quests       nav-jump's "Quests (N)" link clicked: the Quests tab on The Deadmines, Back and a "Loot"
+                   link in the header
+  nav-filter       the Dungeons tab on The Deadmines with Slot: Hands picked: the results narrowed to it,
+                   All dungeons a click away, its group opened with Enter
 
 Each is written to tools/preview/preview-<scenario>.png: the 880 x 620 window with its shadow
 (and the tooltip), at --scale pixels per UI unit (2 by default; 1 is the game at UI scale 1). Each run
@@ -61,7 +69,8 @@ import art  # noqa: E402
 TOOLS = os.path.dirname(HERE)
 SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dungeons-bosses", "search", "professions", "sets",
              "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd",
-             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks"]
+             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks", "nav-tip", "nav-jump",
+             "nav-quests", "nav-filter"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -400,6 +409,24 @@ elseif SCENARIO == "quests-class" then
 	UI:Select(ns.DungeonByKey.DIRE)
 	for _, row in ipairs(UI.listRows) do
 		if row.entry == ns.DungeonByKey.ST then UI.list:ScrollTo(select(5, row:GetPoint(1)) * -1) end
+	end
+elseif SCENARIO:match("^nav") then
+	local armor = ItemNamed("Blackened Defias Armor")
+	if SCENARIO == "nav-filter" then
+		UI:Select(DM)
+		UI:SetFilter("slot", "hands")
+		UI.searchBox:_Fire("OnEnterPressed")
+	else
+		UI:Select(ns.DungeonByKey.RFC)
+		UI.searchBox:SetText("vancleef")
+		UI.searchBox:_Fire("OnEnterPressed")
+		HoverRow("item", function(r) return r.itemID == armor end)
+		if SCENARIO ~= "nav-tip" then
+			hovered:Click()
+			hovered = nil
+			GameTooltip:Hide()
+		end
+		if SCENARIO == "nav-quests" then UI.header.link:Click() end
 	end
 elseif SCENARIO == "wishlist" then
 	for _, name in ipairs({ "Dull Sawblade", "Buzzer Blade", "Buzz Saw", "Bloodmage Mantle", "Orb of the Forgotten Seer" }) do

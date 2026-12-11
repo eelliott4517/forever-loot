@@ -121,7 +121,9 @@ local newItems = rowsWhere(function(e) return e[4] == 1 or e[4] == 3 or e[1]:fin
 SlashCmdList.FOREVERLOOT("")
 UI.loot._h = 422
 check(UI.frame:IsShown() and UI.mode == "dungeons", "/fl opens the Dungeons tab")
-check(UI.current and UI.current.key == "RFC", "opens on a dungeon for your level", UI.current and UI.current.key)
+-- (at 25: Shadowfang Keep, 22-30, is the one whose middle level is nearest)
+check(UI.current and UI.current.key == "SFK", "opens on the dungeon at your level nearest its middle", UI.current and UI.current.key)
+UI:Select(ns.DungeonByKey.RFC)
 check(#listRows() == #ns.Dungeons, "list shows every dungeon", #listRows())
 check(UI.header.wowhead == nil and not UI.header.clear:IsShown(), "no Wowhead button, and no Clear search outside a search")
 check(#entries("item") == 0 and #entries("boss") == #UI.current.bosses, "RFC lists its bosses, collapsed", #entries("item"))
@@ -154,7 +156,8 @@ check(search("glove") == gloves and search("GLOVES") == gloves and search("hands
 
 search("gloves")
 UI:SetFilter("kind", "leather")
-check(#entries("item") == 0 and #entries("wing") > 0, "a filtered search starts collapsed too")
+-- (the groups opened for "gloves" stay open when a dropdown narrows it)
+check(#entries("item") > 0 and #entries("wing") > 0, "a filtered search keeps the groups that were open")
 openAll()
 check(#entries("item") == leatherHands, "Type: Leather narrows gloves to leather", #entries("item") .. " vs " .. leatherHands)
 check(search("leather gloves") == leatherHands, "\"leather gloves\" text matches too")
@@ -1947,7 +1950,8 @@ local function boss(name)
 end
 -- a raid boss the game shows as "??" gets the target frame's skull
 tab("raids"):Click()
-UI:Select(ns.DungeonByKey.MC)
+-- (at its top: a page opens where it was left this session)
+UI:Select(ns.DungeonByKey.MC, 0)
 local lucifron = boss("Lucifron")
 check(ns.BossLevel.Lucifron == -1 and lucifron and lucifron.skull:IsShown() and lucifron.levelPlate:IsShown()
 	and not lucifron.level:IsShown(), "a raid boss shows a skull")
@@ -2595,6 +2599,284 @@ check(true, "every PvP view renders for either side or none")
 MOCK.level, MOCK.faction = level, faction
 wipe(UI.sections)
 tab("dungeons"):Click()
+end)()
+
+---------------------------------------------------------------- 1.16.0: navigation
+;(function()
+wipeFilters()
+wipe(UI.sections)
+wipe(UI.backStack)
+local K = ns.UIKit
+local level, faction, classFile = MOCK.level, MOCK.faction, MOCK.classFile
+MOCK.level, MOCK.faction, MOCK.classFile = 25, "Alliance", "ROGUE"
+SlashCmdList.FOREVERLOOT("dungeons")
+UI.loot._h, UI.list._h = 422, 400
+local function row(kind, pred)
+	for _, w in ipairs(painted(kind)) do if w:IsShown() and pred(w) then return w end end
+end
+local function entryOf(kind, pred)
+	for _, e in ipairs(UI.entries) do if e.kind == kind and pred(e) then return e end end
+end
+-- an item's row, scrolled into view if it's out of it
+local function itemRow(id)
+	local w = row("item", function(x) return x.itemID == id end)
+	if w then return w end
+	local e = entryOf("item", function(x) return x.data.itemID == id end)
+	if e then UI.loot:ScrollTo(e.y) end
+	return row("item", function(x) return x.itemID == id end)
+end
+local function hover(w)
+	w:GetScript("OnEnter")(w)
+	return MOCK.TooltipText()
+end
+local function inView(e)
+	local top = UI.loot:GetVerticalScroll()
+	return e.y >= top and e.y + e.h <= top + UI.loot:GetHeight()
+end
+local dm = ns.DungeonByKey.DM
+local vancleef
+for _, b in ipairs(dm.bosses) do if b.name == "Edwin VanCleef" then vancleef = b end end
+local BOSS_ID = "d:DM:b:Edwin VanCleef"
+local ARMOR = 10399   -- Blackened Defias Armor: VanCleef's, and a Defias Leather piece
+
+-- no Back until there's somewhere to go back to
+UI:Select(ns.DungeonByKey.RFC)
+check(not UI.header.back:IsShown(), "no Back button before a jump")
+
+-- a boss's and a dungeon's names find their drops
+search("vancleef")
+local all = true
+for _, e in ipairs(entries("item")) do if not (e.data.place and e.data.place.boss == "Edwin VanCleef") then all = false end end
+check(#entries("item") == #vancleef.loot and all, "\"vancleef\" lists his drops", #entries("item"))
+search("strat")
+local strat = true
+for _, g in ipairs(UI.searchGroups) do if g.entry.key ~= "STRAT" then strat = false end end
+check(#UI.searchGroups == 1 and strat, "\"strat\" lists Stratholme's", #UI.searchGroups)
+
+-- a search result goes to where it comes from: its boss opened, the row in view and lit
+search("vancleef")
+local scroll = UI.loot:GetVerticalScroll()
+local r = itemRow(ARMOR)
+check(r and hover(r):find("Click: go to Edwin VanCleef", 1, true), "a search result's tooltip says where a click goes")
+r:Click()
+local e = entryOf("item", function(x) return x.data.itemID == ARMOR end)
+check(UI.mode == "dungeons" and UI.current == dm and not UI:IsSearching() and UI.sections[BOSS_ID] and e,
+	"clicking it opens Edwin VanCleef on The Deadmines' page")
+local opened = {}
+for id, on in pairs(UI.sections) do if on then opened[#opened + 1] = id end end
+check(#opened == 1, "only his section opens", table.concat(opened, ", "))
+check(e and inView(e) and UI.flash:IsShown() and select(3, UI.flash:GetPoint(1)) == -e.y, "the row is in view and lit",
+	e and (e.y .. " at " .. UI.loot:GetVerticalScroll()))
+check(UI.header.back:IsShown() and hover(UI.header.back):find("Back to the search results", 1, true), "Back shows, and says where it goes")
+check(not hover(itemRow(ARMOR)):find("Click: go to", 1, true), "on its own boss the row keeps its Wowhead link")
+local depth = #UI.backStack
+itemRow(ARMOR):Click()
+check(#UI.backStack == depth and UI.lastURL and UI.lastURL.url:find("item=" .. ARMOR, 1, true), "and a click there gives it")
+UI.header.back:Click()
+check(UI:IsSearching() and UI.filter.text == "vancleef" and UI.mode == "dungeons" and #entries("item") == #vancleef.loot
+	and UI.loot:GetVerticalScroll() == scroll and not UI.header.back:IsShown(), "Back comes back to the same results, opened as they were")
+
+-- a set's piece, and an item on the wishlist
+UI:ClearSearch()
+local defias
+for _, st in ipairs(ns.Sets) do for _, id in ipairs(st.pieces) do if id == ARMOR then defias = st end end end
+tab("sets"):Click()
+UI:Select(defias)
+UI:ToggleSection("set:" .. defias.id .. ":pieces")
+itemRow(ARMOR):Click()
+check(UI.mode == "dungeons" and UI.current == dm and UI.sections[BOSS_ID], "a set piece goes to its boss")
+UI:GoBack()
+check(UI.mode == "sets" and UI.current == defias, "and Back to the set")
+ns.Wishlist.Toggle(ARMOR)
+tab("wishlist"):Click()
+openAll()
+check(hover(itemRow(ARMOR)):find("Click: go to Edwin VanCleef", 1, true), "a wishlist row says where it goes")
+itemRow(ARMOR):Click()
+check(UI.mode == "dungeons" and UI.current == dm, "and goes there")
+ns.Wishlist.Toggle(ARMOR)
+wipe(UI.backStack)
+
+-- a quest reward, a recipe's item
+local questItem, quest, questD
+for _, d in ipairs(ns.Dungeons) do
+	for _, q in ipairs(d.quests or {}) do
+		local id = q.choices and q.choices[1]
+		local src = id and ns.SourcesOf(id)
+		if not questItem and id and #src == 1 and ns.QuestOpenToMe(q) and K.Visible(id) and ns.QuestStatus(q.id, q) ~= "other" then
+			questItem, quest, questD = id, q, d
+		end
+	end
+end
+check(UI:Reveal(questItem) and UI.current == questD and UI.sections["d:" .. questD.key .. ":quests"]
+	and UI.sections["d:" .. questD.key .. ":q:" .. (quest.id or quest.name)] and itemRow(questItem), "a quest reward opens its quest", questItem)
+local crafted, recipe, prof
+for _, p in ipairs(ns.Professions) do
+	for _, rec in ipairs(p.recipes) do
+		if not crafted and rec.item and #ns.SourcesOf(rec.item) == 1 then crafted, recipe, prof = rec.item, rec, p end
+	end
+end
+check(UI:Reveal(crafted) and UI.mode == "professions" and UI.current == prof
+	and entryOf("recipe", function(x) return x.data.recipe == recipe end), "a crafted item opens its recipe", crafted)
+
+-- filters that hide the item still open its boss, whose note says so
+local plate, plateBoss
+for _, d in ipairs(ns.Dungeons) do
+	for _, b in ipairs(d.bosses) do
+		for _, id in ipairs(b.loot) do
+			if not plate and not (b.trash or b.unconfirmed) and #ns.SourcesOf(id) == 1 and ns.Items[id] and ns.Items[id][3]:find("^Plate")
+				and not K.UsableBy(id, "ROGUE") then plate, plateBoss = id, b end
+		end
+	end
+end
+ns.char.filters.myClass = true
+UI:LootFiltersChanged()
+UI:Reveal(plate)
+local bossID = "d:" .. plateBoss.dungeon.key .. ":b:" .. ((plateBoss.wing and (plateBoss.wing .. ":")) or "") .. plateBoss.name
+local bar = entryOf("boss", function(x) return x.data.id == bossID end)
+check(UI.current == plateBoss.dungeon and UI.sections[bossID] and bar and bar.data.right:find(" of ", 1, true)
+	and not entryOf("item", function(x) return x.data.itemID == plate end), "a hidden item still opens its boss, whose bar counts it hidden", plate)
+wipeFilters()
+UI:LootFiltersChanged()
+
+-- PvP: an epic upgrade goes to its Seal, a Seal to your class's upgrade
+tab("pvp"):Click()
+UI:Select(ns.PvP[2])
+openAll()
+local vest
+for _, s in ipairs(ns.PvP[2].sections) do if s.side == 1 and s.class == 8 then vest = s end end
+local epic = vest.items[1]
+local seal = ns.PvPUpgrade[epic][2]
+check(hover(itemRow(epic)):find("Click: go to " .. ns.ItemDisplay(seal), 1, true), "an epic upgrade's tooltip names its Seal")
+itemRow(epic):Click()
+check(UI.mode == "pvp" and UI.current == ns.PvP[3] and itemRow(seal), "clicking it goes to the Seal")
+itemRow(seal):Click()
+local here = entryOf("item", function(x) return ns.PvPUpgrade[x.data.itemID] and ns.PvPUpgrade[x.data.itemID][2] == seal end)
+check(UI.current == ns.PvP[2] and here and UI.sections["pvp:UPGRADES:1:" .. vest.name], "and the Seal back to the rogue's upgrade")
+wipe(UI.backStack)
+
+-- a quest from the Quests tab's search comes back to it
+tab("quests"):Click()
+search("strat")
+check(#UI.searchGroups == 1 and UI.searchGroups[1].entry.key == "STRAT", "the Quests tab's \"strat\" lists Stratholme's quests")
+local qline = row("qline", function() return true end)
+qline:Click()
+check(not UI:IsSearching() and UI.current == ns.DungeonByKey.STRAT and UI.header.back:IsShown(), "a quest opens on its page")
+UI.header.back:Click()
+check(UI:IsSearching() and UI.filter.text == "strat", "and Back comes back to the search")
+UI:ClearSearch()
+
+-- the header links an instance's loot and its quests
+tab("dungeons"):Click()
+UI:Select(dm)
+local link = UI.header.link
+local mine = 0
+for _, q in ipairs(dm.quests) do if ns.QuestStatus(q.id, q) ~= "other" then mine = mine + 1 end end
+check(link:IsShown() and link.text:GetText() == "Quests (" .. mine .. ")", "The Deadmines' header links its quests", link.text:GetText())
+link:Click()
+check(UI.mode == "quests" and UI.current == dm and link:IsShown() and link.text:GetText() == "Loot", "which links back to its loot")
+link:Click()
+check(UI.mode == "dungeons" and UI.current == dm, "and goes there")
+UI:GoBack(); UI:GoBack()
+check(UI.mode == "dungeons" and UI.current == dm and not UI.header.back:IsShown(), "Back goes back through both")
+UI:Select(ns.DungeonByKey.HOT)
+search("gloves")
+check(not UI.header.link:IsShown(), "search results have no link")
+UI:ClearSearch()
+
+-- a page opens where it was left this session
+UI:Select(ns.DungeonByKey.BRD)
+openAll()
+UI.loot:ScrollTo(300)
+UI:Select(ns.DungeonByKey.RFC)
+check(UI.loot:GetVerticalScroll() == 0, "another page opens at its top")
+UI:Select(ns.DungeonByKey.BRD)
+check(UI.loot:GetVerticalScroll() == 300, "a page opens where it was left", UI.loot:GetVerticalScroll())
+tab("raids"):Click()
+tab("dungeons"):Click()
+check(UI.current == ns.DungeonByKey.BRD and UI.loot:GetVerticalScroll() == 300, "a tab switch keeps it too")
+search("gloves")
+UI:ClearSearch()
+check(UI.loot:GetVerticalScroll() == 300, "and a search", UI.loot:GetVerticalScroll())
+
+-- the tab and each tab's page are this character's
+check(ns.char.place.mode == "dungeons" and ns.char.place.lastDungeon == "BRD" and ns.char.place.seeded, "the character keeps its tab and page")
+
+-- the list moves to the open entry when it isn't in view, and stays put when it is
+UI.list:ScrollTo(0)
+SlashCmdList.FOREVERLOOT("scholomance")
+local sel
+for _, lr in ipairs(listRows()) do if lr.isSelected then sel = lr end end
+local top = UI.list:GetVerticalScroll()
+check(UI.current == ns.DungeonByKey.SCHOLO and not UI:IsSearching() and sel and sel.listY >= top and sel.listY + sel:GetHeight() <= top + 400,
+	"/fl scholomance opens it, its row scrolled into view", top)
+for _, lr in ipairs(listRows()) do if lr.entry == ns.DungeonByKey.ST then lr:Click() end end
+check(UI.current == ns.DungeonByKey.ST and top > 0 and UI.list:GetVerticalScroll() == top, "clicking a row in view leaves the list alone")
+SlashCmdList.FOREVERLOOT("strat")
+check(UI.current == ns.DungeonByKey.STRAT and not UI:IsSearching(), "/fl strat opens Stratholme")
+SlashCmdList.FOREVERLOOT("shadow")
+check(UI:IsSearching() and UI.filter.text == "shadow", "/fl shadow is still a search (item names have the word)")
+SlashCmdList.FOREVERLOOT("black")
+check(UI:IsSearching() and UI.filter.text == "black", "/fl black, several places, is a search")
+UI:ClearSearch()
+SlashCmdList.FOREVERLOOT("|cff0070dd|Hitem:" .. ARMOR .. "::::::::|h[Blackened Defias Armor]|h|r")
+check(UI.current == dm and UI.sections[BOSS_ID], "/fl with a linked item goes to where it comes from")
+MOCK.printed = {}
+SlashCmdList.FOREVERLOOT("|cffffffff|Hitem:6948::::::::|h[Hearthstone]|h|r")
+check(UI.current == dm, "a linked item nothing lists changes nothing")
+wipe(UI.backStack)
+
+-- searching: groups stay open as the search changes, Enter opens them all, Clear forgets them
+search("gloves")
+local open = #entries("item")
+UI.searchBox:Type("glove")
+check(#entries("item") == open and open > 0, "the open groups stay open as the text changes")
+UI:ClearSearch()
+UI.searchBox:Type("gloves")
+check(#entries("item") == 0, "Clear search forgot them")
+UI.searchBox:GetScript("OnEnterPressed")(UI.searchBox)
+check(#entries("item") == gloves, "Enter opens every group", #entries("item"))
+UI:ClearSearch()
+
+-- a Slot or Type on an open dungeon looks there first
+UI:Select(dm)
+UI:SetFilter("slot", "hands")
+check(UI.filter.focus == dm and listRows()[1].entry == nil, "a Slot picked on The Deadmines narrows to it, All dungeons a click away")
+UI:ClearSearch()
+check(UI.current == dm, "and Clear search goes back to it")
+
+-- opening the window in a dungeon with one of its bosses targeted opens that boss
+wipe(UI.sections)
+UI:Hide()
+UI.lastAutoDungeon = nil
+MOCK.instance = { dm.name, "party", 1, "", 5, 0, false, 36 }
+MOCK.units.target = { guid = "Creature-0-1-2-3-639-00004A1B2C", name = "Edwin VanCleef", level = 21 }
+SlashCmdList.FOREVERLOOT("")
+check(UI.current == dm and UI.sections[BOSS_ID] and not UI.header.back:IsShown(), "in The Deadmines with VanCleef targeted, his drops are open")
+wipe(UI.sections)
+UI:Hide()
+MOCK.units.target = { guid = MOCK.Secret(), name = MOCK.Secret(), level = 21 }
+SlashCmdList.FOREVERLOOT("")
+check(UI.current == dm and not UI.sections[BOSS_ID], "a secret target is left alone")
+UI:Hide()
+MOCK.units.target = { guid = "Creature-0-1-2-3-639-00004A1B2C", name = "Edwin VanCleef", level = 21 }
+local combat = InCombatLockdown
+InCombatLockdown = function() return true end
+SlashCmdList.FOREVERLOOT("")
+InCombatLockdown = combat
+check(not UI.sections[BOSS_ID], "and so is one in combat")
+UI:Hide()
+MOCK.units.target = nil
+MOCK.instance = { "Elwynn Forest", "none", 0, "", 0, 0, false, 0 }
+
+-- the minimap button names every tab
+ns.minimapButton:GetScript("OnEnter")(ns.minimapButton)
+local tip = MOCK.TooltipText()
+check(tip:find("quests", 1, true) and tip:find("sets", 1, true) and tip:find("PvP", 1, true) and tip:find("professions", 1, true)
+	and tip:find("wishlist", 1, true), "the minimap tooltip names every tab")
+
+MOCK.level, MOCK.faction, MOCK.classFile = level, faction, classFile
+wipe(UI.sections)
+wipe(UI.backStack)
 end)()
 
 ---------------------------------------------------------------- globals

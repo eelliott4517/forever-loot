@@ -604,7 +604,32 @@ local charDefaults = {
 	wishlist = {}, -- [itemID] = { added = time() }
 	-- The loot view filters: only gear this class can use, and no Classic-only loot
 	filters = { myClass = false, hideClassic = false },
+	-- The window's open tab and each tab's last page (ns.db keeps a working copy, see KeepPlace)
+	place = {},
 }
+
+-- What the window reopens on: its tab, and the page last open on each tab
+local PLACE_KEYS = { "mode", "lastDungeon", "lastRaid", "lastQuests", "lastSet", "lastPvP", "lastProfession" }
+
+-- Each character keeps its own. A character's first login with this reads the account-wide ones
+-- once, so it opens where it did before.
+local function LoadPlace()
+	local place = ns.char.place
+	if not place.seeded then
+		for _, k in ipairs(PLACE_KEYS) do
+			if place[k] == nil then place[k] = ns.db[k] end
+		end
+		place.seeded = true
+	end
+	for _, k in ipairs(PLACE_KEYS) do ns.db[k] = place[k] end
+end
+
+-- The tabs write where they are to ns.db as before; this copies it to the character's own
+function ns.KeepPlace()
+	local place = ns.char and ns.char.place
+	if not place then return end
+	for _, k in ipairs(PLACE_KEYS) do place[k] = ns.db[k] end
+end
 
 local function ApplyDefaults(db, def)
 	for k, v in pairs(def) do
@@ -772,7 +797,7 @@ local function CreateMinimapButton()
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		GameTooltip:SetText(ns.name, C.white[1], C.white[2], C.white[3])
-		GameTooltip:AddLine("Left-click: open dungeon and raid loot, sets and professions", C.gold[1], C.gold[2], C.gold[3])
+		GameTooltip:AddLine("Left-click: dungeon and raid loot, quests, sets, PvP gear, professions and your wishlist", C.gold[1], C.gold[2], C.gold[3], true)
 		local wanted = ns.Wishlist.Count()
 		GameTooltip:AddLine("Wishlist: " .. wanted .. (wanted == 1 and " item" or " items"), C.gold[1], C.gold[2], C.gold[3])
 		GameTooltip:AddLine("Right-click: commands", C.gold[1], C.gold[2], C.gold[3])
@@ -803,6 +828,8 @@ function ns:PrintHelp()
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl") .. "  open or close the loot window")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl dungeons") .. ", " .. ns.Colorize(C.white, "/fl raids") .. ", " .. ns.Colorize(C.white, "/fl quests") .. ", " .. ns.Colorize(C.white, "/fl sets") .. ", " .. ns.Colorize(C.white, "/fl pvp") .. ", " .. ns.Colorize(C.white, "/fl professions") .. " or " .. ns.Colorize(C.white, "/fl wishlist") .. "  open that tab")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl gloves") .. "  search the open tab for an item, slot, type, stat or material")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl strat") .. "  open a dungeon or raid by name")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl") .. " and a shift-clicked item  go to where it comes from")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl tooltip") .. "  turn the \"drops from\" lines on item tooltips on or off")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl minimap") .. "  show or hide the minimap button")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl reset") .. "  reset window and button positions")
@@ -866,8 +893,14 @@ SlashCmdList.FOREVERLOOT = function(msg)
 		ns.UI:ShowMode("wishlist")
 	elseif msg == "help" or msg == "?" then
 		ns:PrintHelp()
+	elseif msg:match("|hitem:(%d+)") then
+		-- a linked item: where it comes from
+		local itemID = tonumber(msg:match("|hitem:(%d+)"))
+		if not ns.UI:Reveal(itemID) then ns:Print("no known source for that item.") end
 	else
-		ns.UI:Search(msg)
+		-- a dungeon's or raid's name opens it; anything else is a search
+		local d = ns.UI:InstanceNamed(msg)
+		if d then ns.UI:OpenInstance(d) else ns.UI:Search(msg) end
 	end
 end
 
@@ -885,6 +918,7 @@ boot:SetScript("OnEvent", function(self, event, arg1)
 		ForeverLootCharDB = ForeverLootCharDB or {}
 		ApplyDefaults(ForeverLootCharDB, charDefaults)
 		ns.char = ForeverLootCharDB
+		LoadPlace()
 		BuildIndexes()
 		self:UnregisterEvent("ADDON_LOADED")
 	elseif event == "PLAYER_LOGIN" then

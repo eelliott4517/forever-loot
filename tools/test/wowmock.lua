@@ -346,6 +346,8 @@ MOCK.modifier = false
 MOCK.clicked = {}
 
 function UnitGUID(unit) return MOCK.targetGUID end
+MOCK.combat = false
+function InCombatLockdown() return MOCK.combat end
 function UnitLevel(unit) assert(unit == "player"); return MOCK.level end
 function GetInstanceInfo() return unpack(MOCK.instance) end
 -- Each call is a new frame (the addon caches answers for a frame); tests move MOCK.time on too

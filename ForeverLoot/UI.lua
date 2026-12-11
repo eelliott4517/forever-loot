@@ -24,7 +24,7 @@ UI.filter = { text = "" }
 UI.selected = {}
 -- Sections the player opened or closed (id -> true open, false closed). Every section starts
 -- collapsed (bosses, quests, wings, groups, search results) and opens on click. What's open lasts
--- the session; search results forget it with each new search.
+-- the session; the search results' groups stay open as the search changes, until it's cleared.
 UI.sections, UI.searchSections = {}, {}
 
 -- The window looks like Rep Planner and Trainer Locator, which take theirs from Forever's character
@@ -508,6 +508,10 @@ local function CreateSearchBox(parent)
 	eb:HookScript("OnTextChanged", function(self)
 		UI:SetSearchText(self:GetText())
 	end)
+	-- Enter opens every group of results
+	eb:HookScript("OnEnterPressed", function()
+		UI:OpenAllResults()
+	end)
 	return eb
 end
 
@@ -878,6 +882,34 @@ function UI:Create()
 	header.clear:SetPoint("TOPRIGHT", -22, -12)
 	header.clear:SetScript("OnClick", function() UI:ClearSearch() end)
 	header.clear:Hide()
+	-- Back to where you were before a jump (to an item's source, a quest, the other tab's page);
+	-- only there while there's somewhere to go back to
+	header.back = PanelButton(header, "Back", 64)
+	header.back:SetPoint("TOPRIGHT", -22, -12)
+	header.back:SetScript("OnClick", function() UI:GoBack() end)
+	header.back:SetScript("OnEnter", function(self) ShowHint(self, "Back to " .. UI:BackLabel()) end)
+	header.back:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	header.back:Hide()
+	-- After the line under the name, a small link to the same instance on the other tab: its
+	-- quests from its loot ("Quests (7)"), its loot from its quests
+	header.link = CreateFrame("Button", nil, header)
+	header.link:SetHeight(16)
+	header.link:SetPoint("LEFT", header.meta, "RIGHT", 16, 0)
+	header.link.text = Text(header.link, "GameFontHighlightSmall")
+	header.link.text:SetPoint("LEFT", 0, 0)
+	SetTextColor(header.link.text, C.silver)
+	header.link:SetScript("OnEnter", function(self)
+		SetTextColor(self.text, C.white)
+		ShowHint(self, self.text:GetText(), self.hint)
+	end)
+	header.link:SetScript("OnLeave", function(self)
+		SetTextColor(self.text, C.silver)
+		GameTooltip:Hide()
+	end)
+	header.link:SetScript("OnClick", function(self)
+		if self.target then UI:Jump(self.target) end
+	end)
+	header.link:Hide()
 	self.header = header
 
 	local rightW = WIDTH - 2 * INSET_SIDE - LIST_W - 2
@@ -1074,7 +1106,10 @@ function UI:BuildList()
 	local mode = self:Mode()
 	local searching = self:IsSearching()
 	local listKey = self.mode .. (searching and ":search" or ":entries")
-	if listKey ~= self.listKey then
+	-- A new list (another tab, or the search's list) starts at its top, moved down to the open
+	-- entry if that's further down; a list rebuilt in place stays where the player left it
+	local newList = listKey ~= self.listKey
+	if newList then
 		self.listKey = listKey
 		self.list:ScrollToTop()
 	end
@@ -1136,12 +1171,14 @@ function UI:BuildList()
 		end
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", 0, -y)
+		row.listY = y
 		y = y + row:GetHeight()
 		row:Show()
 	end
 	for i = #entries + 1, #self.listRows do self.listRows[i]:Hide() end
 	self.list:SetContentHeight(y)
 	self:UpdateListSelection()
+	if newList then self:ShowSelectedRow() end
 end
 
 function UI:UpdateListSelection()
@@ -1157,6 +1194,23 @@ function UI:UpdateListSelection()
 		-- an open entry's picture gets a gold frame
 		local c = on and C.gold or { 0, 0, 0 }
 		row.frame:SetColorTexture(c[1], c[2], c[3], on and 0.9 or 0.85)
+	end
+end
+
+-- Scrolls the list to its highlighted row when none of that row is in view (after a jump, a tab
+-- switch, or the window going to the dungeon you're in); a row the player can see stays put
+function UI:ShowSelectedRow()
+	local view = self.list:GetHeight()
+	if not view or view <= 0 then return end
+	for _, row in ipairs(self.listRows) do
+		if row.isSelected and row.listY then
+			local top, h = row.listY, row:GetHeight()
+			local scroll = self.list:GetVerticalScroll()
+			if top + h <= scroll or top >= scroll + view then
+				self.list:ScrollTo(top - math.floor((view - h) / 2))
+			end
+			return
+		end
 	end
 end
 
@@ -1513,6 +1567,7 @@ local function CreateItem(parent, width)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		local bundled = K.ItemTooltip(self.itemID)
 		AddLootNotes(self, ns.Items[self.itemID], bundled)
+		K.AddClickNote(self)
 		GameTooltip:Show()
 	end)
 	r:SetScript("OnLeave", function()
@@ -1522,6 +1577,14 @@ local function CreateItem(parent, width)
 		if K.ItemModifiedClick(self.itemID) then return end
 		if button == "RightButton" then
 			UI:ToggleWanted(self.itemID)
+			return
+		end
+		-- Away from the item's own page (search results, a set's pieces, the wishlist) a click goes
+		-- to where it comes from; on its own page (a boss's loot) it gives its Wowhead link
+		local target = UI:ItemClickTarget(self)
+		if target then
+			GameTooltip:Hide()
+			UI:Jump(target)
 			return
 		end
 		local name = ns.ItemDisplay(self.itemID)
@@ -1930,6 +1993,9 @@ end
 
 function UI:RenderSearch()
 	local mode, filter = self:Mode(), self.filter
+	-- the page the results take the place of keeps its place, for when it's shown again
+	self:RememberScroll()
+	self:HideFlash()
 	local groups, total = mode.Find(filter)
 	self.searchGroups, self.searchTotal = groups, total
 
@@ -1984,6 +2050,8 @@ function UI:RenderSearch()
 	h.note:SetText("")
 	h.about = table.concat(parts, "   ·   ") .. ".   " .. tip
 	self:FitHeader()
+	h.link:Hide()
+	self:UpdateBackButton()
 
 	self:BuildList()
 end
@@ -1999,13 +2067,15 @@ end
 function UI:FilterChanged()
 	if not self.frame then return end
 	if self:IsSearching() then
-		-- A new search starts with every section open
-		self.searchSections = {}
+		-- The result groups the player opened stay open as the text or a dropdown changes (each is
+		-- one dungeon, wing, set or profession whatever the search), until the search is cleared
+		self:RememberScroll()
 		self.loot:ScrollToTop()
 		self:RenderSearch()
 	else
 		-- Nothing left to search for: back to the entry the results were narrowed to, the one that
 		-- was open before, or (on a tab first opened mid-search) the tab's own first pick
+		wipe(self.searchSections)
 		local back = self.filter.focus or self.current or self:Mode().Default()
 		self.filter.focus = nil
 		if back then self:Select(back) else self:BuildList() end
@@ -2024,6 +2094,11 @@ end
 -- `fromMenu`: the choice was picked in the dropdown itself, which updates its own label
 function UI:SetFilter(which, value, fromMenu)
 	if self.filter[which] == value then return end
+	-- A Slot or Type picked on a dungeon's or raid's page looks there first ("All dungeons" is one
+	-- click away)
+	if value ~= nil and self.current and not self:IsSearching() and (self.mode == "dungeons" or self.mode == "raids") then
+		self.filter.focus = self.current
+	end
 	self.filter[which] = value
 	if not fromMenu then self:UpdateFilterButtons() end
 	self:FilterChanged()
@@ -2037,8 +2112,21 @@ end
 
 function UI:ClearSearch()
 	local back = self.filter.focus or self.current or self:Mode().Default()
+	wipe(self.searchSections)
 	self:ResetFilter()
 	if back then self:Select(back) end
+end
+
+-- Enter in the search box: open every group of results, and the groups in them
+function UI:OpenAllResults()
+	if not (self.frame and self.frame:IsShown() and self:IsSearching()) then return end
+	local state = self.searchSections
+	for _ = 1, 5 do
+		local before = #self.sectionIds
+		for _, id in ipairs(self.sectionIds) do state[id] = true end
+		self:Refresh()
+		if #self.sectionIds == before then break end
+	end
 end
 
 -- /fl <text> opens the window straight onto search results
@@ -2058,7 +2146,46 @@ function UI:ShowHeader(entry)
 	h.about = nil
 	h.note:SetText("")
 	self:Mode().ShowHeader(self, h, entry)
+	self:SetHeaderLink(entry)
 	self:FitHeader()
+end
+
+-- How many of an instance's quests your faction, race and class can take (the Quests tab's count)
+local function QuestCount(d)
+	local n = 0
+	for _, q in ipairs(d.quests or {}) do
+		if ns.QuestStatus(q.id, q) ~= "other" then n = n + 1 end
+	end
+	return n
+end
+
+-- The header's link to the same instance on the other tab: its quests from the Dungeons or Raids
+-- tab, its loot from the Quests tab
+function UI:SetHeaderLink(entry)
+	local link = self.header.link
+	local target, label, hint
+	if entry and entry.bosses and self.modes.quests then
+		if self.mode == "dungeons" or self.mode == "raids" then
+			local n = QuestCount(entry)
+			if n > 0 then
+				target, label, hint = { mode = "quests", entry = entry }, "Quests (" .. n .. ")", "Its quests, on the Quests tab."
+			end
+		elseif self.mode == "quests" then
+			local loot = entry.isRaid and "raids" or "dungeons"
+			if self.modes[loot] then
+				target, label, hint = { mode = loot, entry = entry }, "Loot", "Its loot, on the " .. self.modes[loot].tab .. " tab."
+			end
+		end
+	end
+	link.target, link.hint = target, hint
+	if not target then
+		link:Hide()
+		return
+	end
+	link.text:SetText(label)
+	SetTextColor(link.text, C.silver)
+	link:SetWidth(math.ceil(link.text:GetStringWidth()) + 4)
+	link:Show()
 end
 
 -- The heading is as tall as what it shows: taller with a note under it
@@ -2068,20 +2195,33 @@ function UI:FitHeader()
 	h:SetHeight((note and note ~= "") and NOTE_HEADER_H or HEADER_H)
 end
 
-function UI:Select(entry)
+-- `at` is where to scroll the page to; without it, the page opens where it was left this session
+function UI:Select(entry, at)
 	if not entry then return end
-	-- Picking an entry leaves the search results
-	if self:IsSearching() then self:ResetFilter() end
+	self:RememberScroll()
+	-- Picking an entry leaves the search results (which forget the groups that were open)
+	if self:IsSearching() then
+		self:ResetFilter()
+		wipe(self.searchSections)
+	end
 	local mode = self:Mode()
 	self.current = entry
 	mode.Remember(entry)
+	if ns.KeepPlace then ns.KeepPlace() end
 	self.header.clear:Hide()
 	self:ShowHeader(entry)
 	if self.listKey ~= self.mode .. ":entries" then self:BuildList() else self:UpdateListSelection() end
+	self:ShowSelectedRow()
+	local saved = self.scrolls[self.mode] and self.scrolls[self.mode][entry]
+	self:HideFlash()
 	self.loot:ScrollToTop()
 	self:BeginContent()
 	mode.Render(self, entry)
 	self:EndContent()
+	self.page = { mode = self.mode, entry = entry }
+	local offset = at or saved
+	if offset and offset > 0 then self.loot:ScrollTo(offset) end
+	self:UpdateBackButton()
 end
 
 function UI:Refresh()
@@ -2102,10 +2242,12 @@ end
 -- `quiet` switches without drawing, for a caller that opens something right after
 function UI:SetMode(key, quiet)
 	if not self.modes[key] or key == self.mode then return end
+	self:RememberScroll()
 	self:CloseMenu()
 	self.selected[self.mode] = self.current
 	self.mode = key
 	ns.db.mode = key
+	if ns.KeepPlace then ns.KeepPlace() end
 	self.current = self.selected[key]
 	-- not one the filters have hidden since (a set My class rules out)
 	if self.current and not self:IsListed(self.current) then self.current = nil end
@@ -2209,6 +2351,12 @@ function UI:Show()
 		if not self:IsSearching() then self:ShowHeader(self.current) end
 		self:Refresh()
 	end
+	-- On the page of the dungeon you're in, with one of its bosses targeted: that boss open
+	if here and self.current == here and (self.mode == "dungeons" or self.mode == "raids") and not self:IsSearching()
+		and not self.jumping then
+		local boss = self:TargetedBoss(here)
+		if boss then self:Jump(self:BossTarget(here, boss), true) end
+	end
 	if SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_OPEN then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN) end
 end
 
@@ -2233,6 +2381,491 @@ function UI:Toggle()
 	else
 		self:Show()
 	end
+end
+
+----------------------------------------------------------------------
+-- Getting around: jumps to where an item comes from (and to a quest, a boss, the other tab's
+-- page), Back, and where each page was left
+----------------------------------------------------------------------
+-- How far each page was scrolled this session: [mode][entry] = offset
+UI.scrolls = {}
+-- The places jumps left, newest last, for Back
+UI.backStack = {}
+local BACK_MAX = 30
+local FLASH_TIME, FLASH_ALPHA = 1.5, 0.3
+
+-- Leaving a page (for another, another tab or search results): keeps its scroll for when it's
+-- shown again. Select sets UI.page once a page is drawn.
+function UI:RememberScroll()
+	local page = self.page
+	if not (page and self.loot) then return end
+	self.page = nil
+	local byEntry = self.scrolls[page.mode]
+	if not byEntry then
+		byEntry = {}
+		self.scrolls[page.mode] = byEntry
+	end
+	byEntry[page.entry] = self.loot:GetVerticalScroll()
+end
+
+-- Where you are, for Back: the tab and its entry, the search (text, dropdowns, the entry it's
+-- narrowed to, the groups open), and how far the page and the list are scrolled
+function UI:Place()
+	local f, open = self.filter, nil
+	if self:IsSearching() then
+		open = {}
+		for id, on in pairs(self.searchSections) do open[id] = on end
+	end
+	return { mode = self.mode, entry = self.current, text = f.text, slot = f.slot, kind = f.kind, focus = f.focus,
+		open = open, page = self.loot:GetVerticalScroll(), list = self.list:GetVerticalScroll() }
+end
+
+function UI:PushBack()
+	if not self.frame then return end
+	local stack = self.backStack
+	stack[#stack + 1] = self:Place()
+	if #stack > BACK_MAX then table.remove(stack, 1) end
+	self:UpdateBackButton()
+end
+
+-- Where Back goes, for its tooltip
+function UI:BackLabel()
+	local place = self.backStack[#self.backStack]
+	if not place then return "" end
+	if place.open then return "the search results" end
+	return (place.entry and place.entry.name) or (self.modes[place.mode] and self.modes[place.mode].tab) or ""
+end
+
+function UI:GoBack()
+	local place = table.remove(self.backStack)
+	if not (place and self.modes[place.mode]) then
+		self:UpdateBackButton()
+		return
+	end
+	self:CloseMenu()
+	self:ClearSearchFocus()
+	self:RememberScroll()
+	self:SetMode(place.mode, true)
+	local f = self.filter
+	f.text, f.slot, f.kind, f.focus = place.text, place.slot, place.kind, place.focus
+	self.searchBox:SetText(f.text)
+	self:UpdateFilterButtons()
+	if self:IsSearching() then
+		wipe(self.searchSections)
+		for id, on in pairs(place.open or {}) do self.searchSections[id] = on end
+		self.current = place.entry
+		self:RenderSearch()
+		self.loot:ScrollTo(place.page)
+	else
+		wipe(self.searchSections)
+		self:Select(place.entry or self:Mode().Default(), place.page)
+	end
+	self.list:ScrollTo(place.list)
+	self:UpdateBackButton()
+end
+
+-- Back sits at the header's right, left of Clear search while that shows
+function UI:UpdateBackButton()
+	local h = self.header
+	if not (h and h.back) then return end
+	h.back:ClearAllPoints()
+	if h.clear:IsShown() then
+		h.back:SetPoint("RIGHT", h.clear, "LEFT", -6, 0)
+	else
+		h.back:SetPoint("TOPRIGHT", -22, -12)
+	end
+	h.back:SetShown(#self.backStack > 0)
+end
+
+-- The row a jump lands on lights up for a moment, with the list's own line
+function UI:Flash(e)
+	local f = self.flash
+	if not f then
+		f = CreateFrame("Frame", nil, self.loot.content)
+		f:SetFrameLevel(self.loot.content:GetFrameLevel() + 10)
+		LineGlow(f, "OVERLAY", FLASH_ALPHA)
+		f:SetScript("OnUpdate", function(self, elapsed)
+			self.t = self.t + elapsed
+			if self.t >= FLASH_TIME then
+				self:Hide()
+				return
+			end
+			self:SetAlpha(math.min(1, (FLASH_TIME - self.t) / 0.8))
+		end)
+		self.flash = f
+	end
+	f:ClearAllPoints()
+	f:SetPoint("TOPLEFT", 0, -e.y)
+	f:SetSize(self.contentWidth, e.h)
+	f.t = 0
+	f.entry = e
+	f:SetAlpha(1)
+	f:Show()
+end
+
+function UI:HideFlash()
+	if self.flash then self.flash:Hide() end
+end
+
+-- Goes down a page's entries: visit(entry, isHeader, around, outer) gets each one with the section
+-- it's in (`around`) and, when that section sits inside another one (a boss in its wing, a quest
+-- in the Quests section), that one too (`outer`). A wing is never inside anything; the bosses and
+-- quests after one are in it. Stops when visit returns true.
+local function WalkPage(entries, ids, visit)
+	local isHeader = {}
+	for _, id in ipairs(ids or {}) do isHeader[id] = true end
+	local header, wing
+	for _, e in ipairs(entries or {}) do
+		local id = type(e.data) == "table" and e.data.id
+		if id and isHeader[id] then
+			if e.kind == "wing" then wing = nil end
+			if visit(e, true, wing) then return end
+			header = e
+			if e.kind == "wing" then wing = e end
+		elseif visit(e, false, header, header ~= wing and wing or nil) then
+			return
+		end
+	end
+end
+
+-- Draws a page with every section open, without showing it, to see where a row is on it
+local function Probe(self, mode, entry)
+	local sections, searchSections = self.sections, self.searchSections
+	local entries, y, ids = self.entries, self.contentY, self.sectionIds
+	local open = setmetatable({}, { __index = function() return true end })
+	self.sections, self.searchSections = open, open
+	self:BeginContent()
+	local ok, err = pcall(mode.Render, self, entry)
+	local page, pageIds = self.entries, self.sectionIds
+	self.sections, self.searchSections = sections, searchSections
+	self.entries, self.contentY, self.sectionIds = entries, y, ids
+	if not ok then error(err, 0) end
+	return page, pageIds
+end
+
+-- Where a jump lands: the row target.row picks (the one under the section target.prefer likes,
+-- when there are several: an item two bosses drop), else the section target.header picks (a boss
+-- whose drops the filters hide: its own note says so). Returns what to look for on the page, and
+-- the sections to open on the way there.
+local function Locate(self, target)
+	local entries, ids = Probe(self, self:Mode(), target.entry)
+	local row, head
+	WalkPage(entries, ids, function(e, isHeader, around, outer)
+		if isHeader then
+			if not head and target.header and target.header(e) then head = { e = e, around = around } end
+		elseif target.row and target.row(e) then
+			local liked = target.prefer ~= nil and target.prefer(around) == true
+			if not row or (liked and not row.liked) then row = { e = e, around = around, outer = outer, liked = liked } end
+		end
+	end)
+	if row then
+		local under = row.around and row.around.data.id
+		return { row = target.row, under = under }, { under, row.outer and row.outer.data.id }
+	elseif head then
+		return { id = head.e.data.id }, { head.e.data.id, head.around and head.around.data.id }
+	end
+	return nil, {}
+end
+
+-- Opens a place: target.mode (a tab) on target.entry, with the sections on the way to a row
+-- opened, that row scrolled to and lit for a moment. The row is target.row's (see Locate), or the
+-- section with the id target.id. A jump can be undone with Back, unless `noBack`.
+function UI:Jump(target, noBack)
+	if not (target and target.entry and self.modes[target.mode]) then return false end
+	-- (a jump that opens the window has no page to go back to)
+	local wasShown = self.frame and self.frame:IsShown()
+	if not wasShown then
+		self.jumping = true
+		self:Show()
+		self.jumping = nil
+	end
+	if wasShown and not noBack then self:PushBack() end
+	self:CloseMenu()
+	self:ClearSearchFocus()
+	if self:IsSearching() then
+		self:ResetFilter()
+		wipe(self.searchSections)
+	end
+	self:SetMode(target.mode, true)
+	local want, path = nil, {}
+	if target.id then
+		want, path = { id = target.id }, { target.id }
+	elseif target.row or target.header then
+		want, path = Locate(self, target)
+	end
+	for _, id in ipairs(path) do self.sections[id] = true end
+	-- a page opened for a row starts at its top; one opened for itself where it was left
+	self:Select(target.entry, (target.id or target.row or target.header) and 0 or nil)
+	local hit
+	if want then
+		WalkPage(self.entries, self.sectionIds, function(e, isHeader, around)
+			if want.id then
+				if isHeader and e.data.id == want.id then
+					hit = { e = e }
+					return true
+				end
+			elseif not isHeader and want.row(e) and (around and around.data.id) == want.under then
+				hit = { e = e, header = around }
+				return true
+			end
+		end)
+	end
+	if hit then
+		-- the row with its boss (or quest, or list) above it when they fit, else a third of the way down
+		local e, view = hit.e, self.loot:GetHeight()
+		if not view or view < 50 then view = HEIGHT end
+		local top = e.y
+		if hit.header then
+			top = (e.y + e.h - hit.header.y <= view - 8) and hit.header.y or (e.y - math.floor(view / 3))
+		end
+		self.loot:ScrollTo(top)
+		self:Paint()
+		self:Flash(e)
+	end
+	return true
+end
+
+-- Item sources in the order a jump picks them: a boss, then a quest, trash, a drop no site has
+-- tied to a boss, a recipe, a PvP vendor
+local SOURCE_ORDER = { boss = 1, quest = 2, trash = 3, unconfirmed = 4, craft = 5, pvp = 6 }
+
+-- The tab a source is on
+local function SourceMode(s)
+	if s.kind == "craft" then return "professions" end
+	if s.kind == "pvp" then return "pvp" end
+	return s.instance.isRaid and "raids" or "dungeons"
+end
+
+-- How well a source fits where a row is listed: `near` is the instance, boss, quest, profession or
+-- PvP list the row sits under
+local function Nearness(s, near)
+	if not near then return 0 end
+	local n = 0
+	if near.instance and s.instance == near.instance then n = n + 2 end
+	if near.boss and s.boss and s.boss.name == near.boss then n = n + 1 end
+	if near.quest and s.quest == near.quest then n = n + 1 end
+	if near.profession and s.profession == near.profession then n = n + 2 end
+	if near.pvp and s.entry == near.pvp then n = n + 2 end
+	return n
+end
+
+-- Where an item comes from, best first: those open to you (quests your faction, race and class can
+-- take, your side's PvP vendors), the ones near `near` before the rest
+function UI:SourcesFor(itemID, near)
+	local list = {}
+	for i, s in ipairs(ns.SourcesOf(itemID)) do
+		if SOURCE_ORDER[s.kind] and self.modes[SourceMode(s)]
+			and not (s.kind == "quest" and not ns.QuestOpenToMe(s.quest))
+			and not (s.kind == "pvp" and not ns.PvPForMe(s.section)) then
+			list[#list + 1] = { s = s, i = i, near = Nearness(s, near) }
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.near ~= b.near then return a.near > b.near end
+		if a.s.kind ~= b.s.kind then return SOURCE_ORDER[a.s.kind] < SOURCE_ORDER[b.s.kind] end
+		if (a.s.pct or 0) ~= (b.s.pct or 0) then return (a.s.pct or 0) > (b.s.pct or 0) end
+		return a.i < b.i
+	end)
+	local out = {}
+	for i, x in ipairs(list) do out[i] = x.s end
+	return out
+end
+
+-- A jump to one source of an item: its tab and page, the item's row there (under its boss, its
+-- quest, its vendor's list, or the recipe), and what a click line calls it
+function UI:SourceTarget(s, itemID)
+	local t = { mode = SourceMode(s) }
+	local function IsItem(e) return e.kind == "item" and e.data.itemID == itemID end
+	if s.kind == "craft" then
+		t.entry, t.label = s.profession, s.profession.name
+		t.row = function(e) return e.kind == "recipe" and e.data.recipe == s.recipe end
+	elseif s.kind == "pvp" then
+		local name = s.section.name
+		local function Mine(h) return h ~= nil and type(h.data.text) == "string" and h.data.text:sub(1, #name) == name end
+		t.entry, t.row, t.prefer, t.header = s.entry, IsItem, Mine, Mine
+		t.label = s.entry.kind == "rep" and (s.entry.name .. ", " .. name) or name
+	elseif s.kind == "quest" then
+		local function Mine(h) return h ~= nil and h.data.quest == s.quest end
+		t.entry, t.row, t.prefer, t.header, t.label = s.instance, IsItem, Mine, Mine, s.quest.name
+	else
+		local d, b = s.instance, s.boss
+		local function Mine(h) return h ~= nil and h.kind == "boss" and h.data.name == b.name end
+		t.entry, t.row, t.prefer, t.header = d, IsItem, Mine, Mine
+		t.label = (s.kind == "boss" and b.name) or (s.kind == "trash" and (d.name .. " (trash)")) or d.name
+	end
+	return t
+end
+
+function UI:RevealTarget(itemID, near)
+	local s = self:SourcesFor(itemID, near)[1]
+	return s and self:SourceTarget(s, itemID) or nil
+end
+
+-- Opens the place an item comes from (/fl with a linked item); false when nothing lists it
+function UI:Reveal(itemID)
+	local t = self:RevealTarget(itemID)
+	if not t then return false end
+	return self:Jump(t)
+end
+
+-- What a row is listed under (an item the wishlist files under a dungeon, a set piece's source):
+-- the row's own place (search results know theirs), else the section it's in and the source it names
+function UI:RowPlace(data)
+	if type(data) ~= "table" then return nil end
+	if data.place then return data.place end
+	local header
+	WalkPage(self.entries, self.sectionIds, function(e, isHeader, around)
+		if e.data == data then
+			header = around
+			return true
+		end
+	end)
+	local near, id = {}, header and header.data.id or ""
+	local key = id:match("^s?:?w:d:(.+)$")
+	if key then near.instance = ns.DungeonByKey[key] end
+	key = id:match("^s?:?w:p:(.+)$")
+	if key then near.profession = ns.ProfessionByKey[key] end
+	key = id:match("^s?:?w:v:(.+)$") or id:match("^s:pvp:(.+)$")
+	for _, e in ipairs(key and ns.PvP or {}) do
+		if e.key == key then near.pvp = e end
+	end
+	local boss = type(data.first) == "string" and data.first or (type(data.source) == "string" and data.source) or nil
+	near.boss = boss and (boss:gsub(" %+%d+$", "")) or nil
+	return near
+end
+
+-- On the PvP tab, a Premier epic upgrade's row goes to the Seal that makes it, and a Seal's row to
+-- the upgrade it makes for your class
+local CLASS_BITS = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 64, MAGE = 128, WARLOCK = 256, DRUID = 1024 }
+function UI:PvPPairTarget(itemID)
+	local up = ns.PvPUpgrade and ns.PvPUpgrade[itemID]
+	if up then
+		local t = up[2] and self:RevealTarget(up[2])
+		if t then t.label = (ns.ItemDisplay(up[2])) end
+		return t
+	end
+	local class = K.PlayerClass()
+	local bit = class and CLASS_BITS[class]
+	for pass = 1, 2 do
+		for _, e in ipairs(ns.PvP or {}) do
+			for _, s in ipairs(e.kind == "upgrade" and e.sections or {}) do
+				if ns.PvPForMe(s) and (pass == 2 or s.class == bit) then
+					for _, id in ipairs(s.items) do
+						local u = ns.PvPUpgrade[id]
+						if u and u[2] == itemID then return self:SourceTarget({ kind = "pvp", entry = e, section = s }, id) end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The tabs whose pages list an item where it comes from: a boss's loot, a quest's rewards, a recipe
+local HOME_TABS = { dungeons = true, raids = true, quests = true, professions = true }
+
+-- Where a click on an item row goes: nothing (its Wowhead link) on its own page; from anywhere else
+-- (search results, a set's pieces, the wishlist) the place it comes from
+function UI:ItemClickTarget(row)
+	local itemID = row and row.itemID
+	if not itemID then return nil end
+	local onPage = self.current ~= nil and not self:IsSearching()
+	if onPage and HOME_TABS[self.mode] then return nil end
+	if onPage and self.mode == "pvp" then return self:PvPPairTarget(itemID) end
+	return self:RevealTarget(itemID, self:RowPlace(row.entry))
+end
+
+-- The line at the bottom of an item row's tooltip that says where a click goes
+function K.AddClickNote(row)
+	local t = UI:ItemClickTarget(row)
+	if t and t.label then
+		GameTooltip:AddLine("Click: go to " .. t.label, C.silver[1], C.silver[2], C.silver[3], true)
+	end
+end
+
+-- The boss of the dungeon you're in that you have targeted; none in combat, or when the game keeps
+-- the target's id secret
+function UI:TargetedBoss(here)
+	if InCombatLockdown() then return nil end
+	local guid = UnitGUID("target")
+	if guid == nil or (issecretvalue and issecretvalue(guid)) or type(guid) ~= "string" then return nil end
+	local kind, _, _, _, _, npc = strsplit("-", guid)
+	local boss = (kind == "Creature" or kind == "Vehicle") and ns.BossByNPC[tonumber(npc) or 0] or nil
+	if not boss then
+		local name = UnitName and UnitName("target")
+		if name ~= nil and not (issecretvalue and issecretvalue(name)) and type(name) == "string" then
+			for _, b in ipairs(here.bosses) do
+				if b.name == name then boss = b end
+			end
+		end
+	end
+	if boss and boss.dungeon == here and not (boss.trash or boss.unconfirmed) then return boss end
+end
+
+function UI:BossTarget(d, boss)
+	return { mode = d.isRaid and "raids" or "dungeons", entry = d, label = boss.name,
+		header = function(e) return e.kind == "boss" and e.data.name == boss.name end }
+end
+
+-- Every word of every item name, so a word like "shadow" stays a search, not Shadowfang Keep
+local itemWords
+local function IsItemWord(word)
+	if not itemWords then
+		itemWords = {}
+		for _, entry in pairs(ns.Items) do
+			for w in Simplify(entry[1]):gmatch("%S+") do itemWords[w] = true end
+		end
+	end
+	return itemWords[word] == true
+end
+
+-- The one dungeon or raid some words name: its short name ("brd"), its name or another name of it,
+-- or the start of one of those ("strat", "blackrock dep"). Nil for none, or several.
+function UI:InstanceNamed(text)
+	local key = ns.Normalize(text)
+	if key == "" then return nil end
+	local loose = #key >= 4 and not IsItemWord(Simplify(text):match("^%s*(.-)%s*$"))
+	local found
+	for _, list in ipairs({ ns.Dungeons, ns.Raids or {} }) do
+		for _, d in ipairs(list) do
+			local hit = d.key:lower() == key or ns.DungeonByName[key] == d
+			if not hit and loose then
+				local names = { d.name }
+				for _, a in ipairs(d.aliases or {}) do names[#names + 1] = a end
+				for _, name in ipairs(names) do
+					if ns.Normalize(name):sub(1, #key) == key then hit = true end
+				end
+			end
+			if hit then
+				if found and found ~= d then return nil end
+				found = d
+			end
+		end
+	end
+	return found
+end
+
+-- Opens a dungeon or raid: on the Quests tab when that's open, else on its loot tab
+function UI:OpenInstance(d)
+	local mode = (self.mode == "quests" and self.modes.quests) and "quests" or (d.isRaid and "raids" or "dungeons")
+	return self:Jump({ mode = mode, entry = d })
+end
+
+-- The words a dungeon or raid answers to in a search: its names, and with a boss that boss's wing
+-- and (a real boss, not trash) name
+local placeWords = {}
+function K.PlaceWords(d, boss)
+	local key = boss or d
+	local words = placeWords[key]
+	if words then return words end
+	local parts = { d.key, d.name }
+	for _, a in ipairs(d.aliases or {}) do parts[#parts + 1] = a end
+	if boss then
+		if boss.wing then parts[#parts + 1] = boss.wing end
+		if not (boss.trash or boss.unconfirmed) then parts[#parts + 1] = boss.name end
+	end
+	words = Simplify(table.concat(parts, " "))
+	placeWords[key] = words
+	return words
 end
 
 ----------------------------------------------------------------------
@@ -2767,13 +3400,16 @@ local function InstanceMode(cfg)
 		if Mine(here) then return here end
 		local last = ns.db[cfg.remember] and ns.DungeonByKey[ns.db[cfg.remember]]
 		if Mine(last) then return last end
+		-- else the one at your level whose middle level is nearest yours
 		local level = UnitLevel("player") or 1
-		local best
+		local best, gap
 		for _, d in ipairs(Sorted()) do
-			if level >= d.minLevel and level <= d.maxLevel then return d end
-			best = best or d
+			if level >= d.minLevel and level <= d.maxLevel then
+				local off = math.abs(level - (d.minLevel + d.maxLevel) / 2)
+				if not gap or off < gap then best, gap = d, off end
+			end
 		end
-		return best
+		return best or Sorted()[1]
 	end
 
 	function M.Remember(d)
@@ -2934,17 +3570,18 @@ local function InstanceMode(cfg)
 	end
 
 	-- Every matching drop, grouped by instance in list order and by boss order within one.
-	-- Mirrors Render, so items you recorded yourself are found too.
+	-- Mirrors Render, so items you recorded yourself are found too. The instance's names, and the
+	-- boss's name and wing, count as the item's words too ("vancleef", "strat").
 	function M.Find(filter)
 		local terms = K.ParseQuery(filter.text)
 		local groups, total = {}, 0
 		for _, d in ipairs(Sorted()) do
 			local rows = {}
-			local function Add(itemID, source, from, wing, learnedCount, pct, hint)
-				local extra = (learnedCount and " seen " or "") .. (ns.Wishlist.IsWanted(itemID) and " wanted wishlist " or "")
+			local function Add(itemID, source, from, wing, learnedCount, pct, hint, place, words)
+				local extra = (learnedCount and " seen " or "") .. (ns.Wishlist.IsWanted(itemID) and " wanted wishlist " or "") .. words
 				if K.Visible(itemID) and K.Matches(SearchInfo(itemID), terms, filter, extra) then
 					rows[#rows + 1] = { itemID = itemID, source = source, from = from, wing = wing,
-						learnedCount = learnedCount, pct = pct, hint = hint }
+						learnedCount = learnedCount, pct = pct, hint = hint, place = place }
 				end
 			end
 
@@ -2961,14 +3598,15 @@ local function InstanceMode(cfg)
 				else
 					source, from = boss.name, "Drops from " .. boss.name .. " in " .. where .. "."
 				end
+				local place, words = { instance = d, boss = boss.name }, K.PlaceWords(d, boss)
 				for _, itemID in ipairs(boss.loot) do
-					Add(itemID, source, from, boss.wing, nil, boss.pct and boss.pct[itemID], boss.hints and boss.hints[itemID])
+					Add(itemID, source, from, boss.wing, nil, boss.pct and boss.pct[itemID], boss.hints and boss.hints[itemID], place, words)
 				end
 				if not (boss.trash or boss.unconfirmed) then
 					local known = {}
 					for _, itemID in ipairs(boss.loot) do known[itemID] = true end
 					local learned, counts = LearnedFor(d, keys, known)
-					for _, itemID in ipairs(learned) do Add(itemID, source, from, boss.wing, counts[itemID]) end
+					for _, itemID in ipairs(learned) do Add(itemID, source, from, boss.wing, counts[itemID], nil, nil, place, words) end
 				end
 			end
 
@@ -2981,8 +3619,10 @@ local function InstanceMode(cfg)
 				table.sort(extra, function(a, b) return a.name < b.name end)
 				for _, e in ipairs(extra) do
 					local learned, counts = LearnedFor(d, { e.key }, {})
+					local words = K.PlaceWords(d) .. K.Simplify(e.name)
 					for _, itemID in ipairs(learned) do
-						Add(itemID, e.name, "You looted it from " .. e.name .. " in " .. d.name .. ".", nil, counts[itemID])
+						Add(itemID, e.name, "You looted it from " .. e.name .. " in " .. d.name .. ".", nil, counts[itemID], nil, nil,
+							{ instance = d }, words)
 					end
 				end
 			end
@@ -2991,8 +3631,9 @@ local function InstanceMode(cfg)
 			for _, q in ipairs(d.quests or {}) do
 				if ns.QuestOpenToMe(q) then
 					local from = "Reward from the quest " .. q.name .. " (" .. d.name .. ")."
-					for _, itemID in ipairs(q.choices or {}) do Add(itemID, "Quest reward", from, "Quests") end
-					for _, itemID in ipairs(q.rewards or {}) do Add(itemID, "Quest reward", from, "Quests") end
+					local place, words = { instance = d, quest = q }, K.PlaceWords(d)
+					for _, itemID in ipairs(q.choices or {}) do Add(itemID, "Quest reward", from, "Quests", nil, nil, nil, place, words) end
+					for _, itemID in ipairs(q.rewards or {}) do Add(itemID, "Quest reward", from, "Quests", nil, nil, nil, place, words) end
 				end
 			end
 
