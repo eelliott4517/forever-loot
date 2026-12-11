@@ -57,8 +57,14 @@ local SOURCE_W = 150
 local PAINT_PAD = 60
 local SCROLLBAR_W = 18
 local STATUS_X = 6 -- where a quest's status mark sits
+-- Every row's right-hand text ends at one edge; right of it are only the plus or minus and the map pins
+local TEXT_RIGHT = -28
+local RATE_W = 40 -- an item's drop rate
+local WANTED_W = 120 -- the names of who else wants an item
+local TYPE_W = 96 -- an item's type ("Leather Shoulder"), so the tags left of it line up; a longer one gets what it needs
+local COUNT_W = 30 -- a search's match count, under a pictured list row's name
 K.WING_H, K.ITEM_H, K.NOTE_H, K.SECTION_GAP = WING_H, ITEM_H, NOTE_H, SECTION_GAP
-K.STATUS_X = STATUS_X
+K.STATUS_X, K.TEXT_RIGHT = STATUS_X, TEXT_RIGHT
 
 ----------------------------------------------------------------------
 -- Small widget helpers
@@ -979,12 +985,12 @@ local function CreateListRow(parent, width)
 	b.frame:SetPoint("BOTTOMRIGHT", b.art, "BOTTOMRIGHT", 1, -1)
 	-- small icons to the right of the name (the Quests tab's class icons), made as needed
 	b.marks = {}
+	-- the right column, as wide as what it says (a level, a count, a standing)
 	b.levels = Text(b, "GameFontHighlightSmall", "RIGHT")
 	b.levels:SetPoint("RIGHT", -6, 0)
-	b.levels:SetWidth(44)
 	b.tag = Text(b, "GameFontHighlightSmall", "RIGHT")
 	b.tag:SetPoint("RIGHT", b.levels, "LEFT", -4, 0)
-	-- Match count, shown while searching
+	-- Match count, shown while searching (under the name of a row with a picture)
 	b.count = Text(b, "GameFontHighlightSmall", "RIGHT")
 	b.count:SetPoint("RIGHT", -6, 0)
 	b.count:Hide()
@@ -1012,6 +1018,7 @@ local function LayoutListRow(row, style, right, marks)
 	for _, mark in ipairs(row.marks) do mark:Hide() end
 	row.name:ClearAllPoints()
 	row.sub:ClearAllPoints()
+	row.count:ClearAllPoints()
 	row.art:SetShown(style ~= nil)
 	row.frame:SetShown(style == "art")
 	row.sub:SetShown(style == "art")
@@ -1025,16 +1032,19 @@ local function LayoutListRow(row, style, right, marks)
 		local cols = math.min(n, MARKS_PER_LINE)
 		local gridW = cols * (MARK_SIZE + MARK_GAP) - MARK_GAP
 		local marksW = n > 0 and (gridW + 4) or 0
-		-- a long name takes two lines, so the pair starts higher
-		local width = row:GetWidth() - (6 + ART_W + 10) - (right:IsShown() and 34 or 6) - marksW
+		-- a long name takes two lines, so the pair starts higher. A search's match count sits at the
+		-- right of the line under it, so the name keeps the row's width.
+		local counting = row.count:IsShown()
+		local width = row:GetWidth() - (6 + ART_W + 10) - 6 - marksW
 		row.name:SetWidth(width)
-		row.sub:SetWidth(width)
+		row.sub:SetWidth(counting and (width - COUNT_W) or width)
 		local nameY = row.name:GetStringHeight() > 20 and -1 or -7
 		row.name:SetPoint("TOPLEFT", row.art, "TOPRIGHT", 10, nameY)
 		row.sub:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -5)
+		row.count:SetPoint("TOPRIGHT", row.sub, "TOPRIGHT", COUNT_W, 0)
 		-- a grid of several lines starts level with the picture; one line sits beside the name
 		local top = n > MARKS_PER_LINE and 0 or nameY
-		local left = row:GetWidth() - 6 - (right:IsShown() and 34 or 6) - gridW
+		local left = row:GetWidth() - 6 - 6 - gridW
 		for i = 1, n do
 			local mark = row.marks[i]
 			if not mark then
@@ -1053,10 +1063,12 @@ local function LayoutListRow(row, style, right, marks)
 		row:SetHeight(ICON_ROW_H)
 		row.art:SetSize(26, 26)
 		row.art:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		row.count:SetPoint("RIGHT", -6, 0)
 		row.name:SetPoint("LEFT", row.art, "RIGHT", 10, 0)
 		row.name:SetPoint("RIGHT", right, "LEFT", -6, 0)
 	else
 		row:SetHeight(LIST_ROW_H)
+		row.count:SetPoint("RIGHT", -6, 0)
 		row.name:SetPoint("LEFT", 10, 0)
 		row.name:SetPoint("RIGHT", right, "LEFT", -6, 0)
 	end
@@ -1326,7 +1338,7 @@ local function CreateWing(parent, width)
 	w.text = Text(w, "GameFontNormal")
 	w.text:SetPoint("LEFT", 10, 0)
 	w.levels = Text(w, "GameFontHighlightSmall", "RIGHT")
-	w.levels:SetPoint("RIGHT", -28, 0)
+	w.levels:SetPoint("RIGHT", TEXT_RIGHT, 0)
 	SetTextColor(w.levels, C.grey)
 	w.text:SetPoint("RIGHT", w.levels, "LEFT", -10, 0)
 	-- the name dips a pixel while the mouse is down, as Blizzard's headers do
@@ -1347,10 +1359,11 @@ local function CreateWing(parent, width)
 	return w
 end
 
+-- data: id, text, right, and color for a name that isn't gold (a rank you haven't reached)
 K.RegisterKind("wing", CreateWing, function(w, d)
 	w.sectionId = d.id
 	w.text:SetText(d.text)
-	SetTextColor(w.text, C.gold)
+	SetTextColor(w.text, d.color or C.gold)
 	w.levels:SetText(d.right or "")
 	local collapsed = d.id and UI:IsCollapsed(d.id)
 	w.collapsed = collapsed and true or false
@@ -1360,8 +1373,6 @@ K.RegisterKind("wing", CreateWing, function(w, d)
 	else
 		w.icon:Hide()
 	end
-	-- a header that doesn't open has no plus or minus, so its levels move over
-	w.levels:SetPoint("RIGHT", d.id and -28 or -10, 0)
 	w:EnableMouse(d.id ~= nil)
 end)
 
@@ -1376,6 +1387,15 @@ local function ItemIcon(row, size, x)
 end
 K.ItemIcon = ItemIcon
 
+-- The Wishlist tab's own list (not an alt's): everything on it is wanted, so no row gets the star
+function K.OnOwnWishlist()
+	return UI.mode == "wishlist" and (UI:IsSearching() or not (UI.current and UI.current.alt))
+end
+
+-- An item row, right to left from the one right edge: a column (where it comes from in search
+-- results, sets and the wishlist; else who else wants it; else its drop rate), its type at a fixed
+-- width, a tag (Owned, Seen, Classic), its name. The rows of one boss share their columns, so a
+-- boss with a drop rate or a wanted drop keeps the column on every row and the types line up.
 local function UpdateItemRow(row)
 	local name, quality, typeText, icon, link = ns.ItemDisplay(row.itemID)
 	local entry = ns.Items[row.itemID]
@@ -1389,25 +1409,35 @@ local function UpdateItemRow(row)
 	row.name:SetText(name)
 	SetTextColor(row.name, { r, g, b })
 	row.type:SetText(typeText or "")
+	row.type:SetWidth(0)
+	row.type:SetWidth(math.max(TYPE_W, math.ceil(row.type:GetStringWidth())))
 
-	-- Search results show which boss drops the item where the drop chance normally goes
-	row.type:ClearAllPoints()
+	local others = not row.sourceText and K.OthersWanting(row.itemID) or {}
+	row.source:SetShown(row.sourceText ~= nil)
+	row.who:SetShown(#others > 0)
+	row.pct:SetShown(not row.sourceText and #others == 0 and row.pctValue ~= nil)
+	local column = 0
 	if row.sourceText then
-		row.pct:Hide()
 		row.source:SetText(row.sourceText)
-		row.source:Show()
-		row.type:SetPoint("RIGHT", row.source, "LEFT", -10, 0)
-	else
-		row.source:Hide()
-		row.pct:SetText(row.pctValue and FormatPct(row.pctValue) or "")
-		row.pct:Show()
-		row.type:SetPoint("RIGHT", row.pct, "LEFT", -6, 0)
+		column = SOURCE_W + 10
+	elseif #others > 0 or row.wantColumn then
+		-- names in class colors, the rate (if any) in the tooltip
+		row.who:SetText(K.WantedText(others))
+		column = WANTED_W + 10
+	elseif row.pctValue or row.rateColumn then
+		column = RATE_W + 6
 	end
+	if row.pct:IsShown() then row.pct:SetText(FormatPct(row.pctValue)) end
+	row.type:ClearAllPoints()
+	row.type:SetPoint("RIGHT", TEXT_RIGHT - column, 0)
 
-	row.wanted:SetShown(ns.Wishlist.IsWanted(row.itemID))
+	-- the star: it's on your wishlist (except on the wishlist itself)
+	row.wanted:SetShown(ns.Wishlist.IsWanted(row.itemID) and not K.OnOwnWishlist())
 	-- Pawn's green arrow on the icon, as on your bags, for an upgrade you can wear now
 	row.upgrade:SetShown(ns.Spec.PawnUpgrade(link))
-	local badge = (row.owned and BADGES.owned) or (row.learnedCount and BADGES.seen) or (flag == 2 and BADGES.classic) or nil
+	-- Classic only once on a page that's all Classic: the list and the header say it
+	local classic = flag == 2 and not row.classicPage
+	local badge = (row.owned and BADGES.owned) or (row.learnedCount and BADGES.seen) or (classic and BADGES.classic) or nil
 	row.name:ClearAllPoints()
 	row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
 	if SetBadge(row.badge, badge) then
@@ -1466,6 +1496,28 @@ function K.WantedNotes(itemID)
 	return notes
 end
 
+-- Who else wants an item, for its row: your group first, then your alts ({ name, class } each)
+function K.OthersWanting(itemID)
+	local out = {}
+	if ns.Group and ns.Group.WantedBy then
+		for _, w in ipairs(ns.Group.WantedBy(itemID)) do out[#out + 1] = w end
+	end
+	for _, a in ipairs(ns.Wishlist.AltsWanting(itemID)) do out[#out + 1] = a end
+	return out
+end
+
+-- "Brenna, Torvik +1": two names in their class colors, then how many more
+function K.WantedText(list)
+	local names = {}
+	for i = 1, math.min(2, #list) do names[i] = ns.ClassName(list[i].name, list[i].class) end
+	return table.concat(names, ", ") .. (#list > 2 and (" +" .. (#list - 2)) or "")
+end
+
+-- Whether anyone wants an item: you, your alts or your group
+function K.AnyoneWants(itemID)
+	return ns.Wishlist.IsWanted(itemID) or #K.OthersWanting(itemID) > 0
+end
+
 -- The bundled tooltip can't use the game's compare tooltips, so with Shift held it lists what
 -- you wear in that slot instead
 function K.CompareNotes(itemID)
@@ -1493,17 +1545,23 @@ local function CreateItem(parent, width)
 	r.upgrade:SetSize(12, 13)
 	r.upgrade:SetPoint("TOPLEFT", r.icon, "TOPLEFT", -2, 2)
 	r.upgrade:Hide()
+	-- the right column, one of three (UpdateItemRow picks): drop rate, where it comes from, who wants it
 	r.pct = Text(r, "GameFontHighlightSmall", "RIGHT")
-	r.pct:SetPoint("RIGHT", -8, 0)
-	r.pct:SetWidth(40)
+	r.pct:SetPoint("RIGHT", TEXT_RIGHT, 0)
+	r.pct:SetWidth(RATE_W)
 	SetTextColor(r.pct, C.silver)
 	r.source = Text(r, "GameFontHighlightSmall", "RIGHT")
-	r.source:SetPoint("RIGHT", -8, 0)
+	r.source:SetPoint("RIGHT", TEXT_RIGHT, 0)
 	r.source:SetWidth(SOURCE_W)
 	SetTextColor(r.source, C.silver)
 	r.source:Hide()
+	r.who = Text(r, "GameFontHighlightSmall", "RIGHT")
+	r.who:SetPoint("RIGHT", TEXT_RIGHT, 0)
+	r.who:SetWidth(WANTED_W)
+	SetTextColor(r.who, C.silver)
+	r.who:Hide()
 	r.type = Text(r, "GameFontHighlightSmall", "RIGHT")
-	r.type:SetPoint("RIGHT", r.pct, "LEFT", -6, 0)
+	r.type:SetPoint("RIGHT", TEXT_RIGHT, 0)
 	SetTextColor(r.type, C.silver)
 	r.badge = CreateBadge(r)
 	r.badge:SetPoint("RIGHT", r.type, "LEFT", -12, 0)
@@ -1535,7 +1593,10 @@ local function CreateItem(parent, width)
 	return r
 end
 
--- data: itemID, learnedCount, pct, hint, owned, and in search results source (the boss) and from (tooltip line)
+-- data: itemID, learnedCount, pct, hint, owned, and in search results source (the boss) and from
+-- (tooltip line). rateColumn and wantColumn keep the drop rate's or the names' column on a row
+-- without them (the boss's other drops have them); classicPage leaves out the Classic tag on a
+-- Classic page.
 K.RegisterKind("item", CreateItem, function(r, d)
 	r.itemID = d.itemID
 	r.boss, r.dungeon = d.boss, d.dungeon
@@ -1545,6 +1606,7 @@ K.RegisterKind("item", CreateItem, function(r, d)
 	r.pctValue = d.pct
 	r.hint = d.hint
 	r.sourceText, r.sourceNote = d.source, d.from
+	r.rateColumn, r.wantColumn, r.classicPage = d.rateColumn, d.wantColumn, d.classicPage
 	UpdateItemRow(r)
 end, true)
 
@@ -2352,10 +2414,11 @@ local function CreateBoss(parent, width)
 	b.name = Text(b, "GameFontHighlightMed2")
 	b.name:SetPoint("LEFT", BOSS_TEXT_X, 0)
 	b.tag = Text(b, "GameFontHighlightSmall", "RIGHT")
-	b.tag:SetPoint("RIGHT", -28, 0)
+	b.tag:SetPoint("RIGHT", TEXT_RIGHT, 0)
 	b.name:SetPoint("RIGHT", b.tag, "LEFT", -10, 0)
 	SetTextColor(b.tag, C.grey)
 	b:SetScript("OnEnter", function(self)
+		if not self.sectionId then return end
 		ShowHint(self, self.boss.name, SectionHint(self.sectionId, "its loot"))
 	end)
 	b:SetScript("OnLeave", function()
@@ -2365,39 +2428,51 @@ local function CreateBoss(parent, width)
 	return b
 end
 
+-- data: id (none for a boss that doesn't open), name, tag, trash, unconfirmed, and empty for a boss
+-- whose drops the filters all hide: its name dimmed, no plus, and it doesn't open (its count says why)
+local DISC = { 0.05, 0.04, 0.03, 0.9 }
 K.RegisterKind("boss", CreateBoss, function(b, d)
 	b.sectionId = d.id
 	b.boss = { name = d.name }
 	b.name:SetText(d.name)
+	SetTextColor(b.name, d.empty and C.grey or C.white)
 	b.tag:SetText(d.tag or "")
-	SetSectionIcon(b.icon, d.id)
-	-- the journal's portrait; else one the game draws from the boss's model; else the journal's
-	-- silhouette, dimmed
+	b:EnableMouse(d.id ~= nil)
+	b.icon:SetShown(d.id ~= nil)
+	if d.id then SetSectionIcon(b.icon, d.id) end
+	-- the journal's portrait; else one the game draws from the boss's model, round, in its ring;
+	-- else the ring around a dark disc with the boss's level in it; else (no level either) nothing
 	local icon = d.trash and TRASH_ICON or (d.unconfirmed and UNCONFIRMED_ICON) or nil
 	local art = not icon and ns.BossArt and ns.BossArt[d.name]
 	local model = not icon and not art and SetPortraitTextureFromCreatureDisplayID and ns.BossModel and ns.BossModel[d.name]
+	local level = (not icon and ns.BossLevelOf) and ns.BossLevelOf(d.name) or nil
+	local disc = not icon and not art and not model and level ~= nil
 	b.badgeIcon:SetShown(icon ~= nil)
-	b.face:SetShown(model and true or false)
-	b.ring:SetShown(model and true or false)
-	b.portrait:SetShown(not icon and not model)
+	b.face:SetShown((model or disc) and true or false)
+	b.ring:SetShown((model or disc) and true or false)
+	b.portrait:SetShown(art and true or false)
 	if icon then
 		b.badgeIcon:SetTexture(icon)
 	elseif model then
 		SetPortraitTextureFromCreatureDisplayID(b.face, model)
-	else
-		b.portrait:SetTexture(art or ns.UnknownBossArt)
-		b.portrait:SetDesaturated(not art)
-		b.portrait:SetAlpha(art and 1 or 0.35)
+	elseif disc then
+		b.face:SetColorTexture(DISC[1], DISC[2], DISC[3], DISC[4])
+	elseif art then
+		b.portrait:SetTexture(art)
 	end
-	local level = (not icon and ns.BossLevelOf) and ns.BossLevelOf(d.name) or nil
+	-- its level: on a plate in the portrait's corner, or in the middle of the disc
 	local skull = level == -1
-	b.levelPlate:SetShown(level ~= nil)
+	b.levelPlate:SetShown(level ~= nil and not disc)
 	b.skull:SetShown(skull)
 	b.level:SetShown(level ~= nil and not skull)
+	local at = disc and b.face or b.levelPlate
+	b.level:SetPoint("CENTER", at, "CENTER", 0, 0)
+	b.skull:SetPoint("CENTER", at, "CENTER", 0, 0)
 	if skull then
 		b.levelPlate:SetWidth(18)
 	elseif level then
 		local text = tostring(level)
+		b.level:SetFontObject(Font(disc and "GameFontNormal" or "GameFontNormalSmall"))
 		b.level:SetText(text)
 		-- a range is colored by its top
 		SetTextColor(b.level, DifficultyColor(tonumber(text:match("(%d+)$"))))
@@ -2655,7 +2730,7 @@ local function CreateQuestLine(parent, width)
 	end)
 	b.pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	b.right = Text(b, "GameFontHighlightSmall", "RIGHT")
-	b.right:SetPoint("RIGHT", b.pin, "LEFT", -6, 0)
+	b.right:SetPoint("RIGHT", TEXT_RIGHT, 0)
 	b.text = Text(b, "GameFontHighlightSmall")
 	b.text:SetPoint("RIGHT", b.right, "LEFT", -8, 0)
 	b:SetScript("OnEnter", function(self)
@@ -2794,11 +2869,23 @@ local function InstanceMode(cfg)
 	function M.Render(ui, d)
 		local lastWing
 		local usedKeys = {}
+		-- a raid Forever hasn't opened says Classic in the list and the header, not on every drop
+		local classicPage = d.status == "classic"
 
-		local function AddItems(itemIDs, learnedCounts, pct, hints, indent, boss)
+		local function AnyOthers(itemIDs)
+			for _, itemID in ipairs(itemIDs) do
+				if #K.OthersWanting(itemID) > 0 then return true end
+			end
+			return false
+		end
+
+		-- `columns`: the right column the rows share ({ rates, wanted }); a list without it works out its own
+		local function AddItems(itemIDs, learnedCounts, pct, hints, indent, boss, columns)
+			columns = columns or { wanted = AnyOthers(itemIDs) }
 			for _, itemID in ipairs(itemIDs) do
 				ui:AddEntry("item", ITEM_H, { itemID = itemID, learnedCount = learnedCounts and learnedCounts[itemID],
-					pct = pct and pct[itemID], hint = hints and hints[itemID], indent = indent, boss = boss, dungeon = boss and d })
+					pct = pct and pct[itemID], hint = hints and hints[itemID], indent = indent, boss = boss, dungeon = boss and d,
+					rateColumn = columns.rates, wantColumn = columns.wanted, classicPage = classicPage })
 			end
 		end
 
@@ -2807,25 +2894,41 @@ local function InstanceMode(cfg)
 		end
 
 		-- A boss bar over its drops (a section of its own: the drops show once it's opened, lined up
-		-- under its name)
+		-- under its name). Its count says how many drops it has, the ones the filters leave, and how
+		-- many of those you, your alts or your group want, so a closed boss says it too. A boss whose
+		-- drops the filters all hide is dimmed and doesn't open.
 		local function AddBoss(key, name, tag, kind, loot, learnedKeys, emptyText, pct, hints, boss)
-			if ui:AddSection("d:" .. d.key .. ":b:" .. key, name, tag, "boss",
-				{ name = name, tag = tag, trash = kind == "trash", unconfirmed = kind == "unconfirmed" }) then
-				ui:AddGap(2)
-				return
-			end
-			ui:AddGap(2)
 			local known = {}
 			for _, itemID in ipairs(loot) do known[itemID] = true end
 			local learned, counts = LearnedFor(d, learnedKeys, known)
 			local shown, hidden = K.VisibleItems(loot)
 			local shownLearned, hiddenLearned = K.VisibleItems(learned)
-			AddItems(shown, nil, pct, hints, BOSS_TEXT_X, boss)
-			AddItems(shownLearned, counts, nil, nil, BOSS_TEXT_X, boss)
-			if #shown == 0 and #shownLearned == 0 then
-				local filtered = hidden + hiddenLearned
-				AddNote(filtered > 0 and (Count(filtered, "item") .. " hidden by the My class / Hide Classic filters.") or emptyText)
+			if not tag then
+				tag = #shown < #loot and (#shown .. " of " .. Count(#loot, "item")) or Count(#loot, "item")
 			end
+			local wanted = 0
+			for _, list in ipairs({ shown, shownLearned }) do
+				for _, itemID in ipairs(list) do
+					if K.AnyoneWants(itemID) then wanted = wanted + 1 end
+				end
+			end
+			if wanted > 0 then tag = tag .. "   ·   " .. wanted .. " wanted" end
+			local data = { name = name, tag = tag, trash = kind == "trash", unconfirmed = kind == "unconfirmed" }
+			if #shown + #shownLearned == 0 and hidden + hiddenLearned > 0 then
+				data.empty = true
+				ui:AddEntry("boss", BOSS_H, data)
+				ui:AddGap(2)
+				return
+			end
+			if ui:AddSection("d:" .. d.key .. ":b:" .. key, name, tag, "boss", data) then
+				ui:AddGap(2)
+				return
+			end
+			ui:AddGap(2)
+			local columns = { rates = pct ~= nil and next(pct) ~= nil, wanted = AnyOthers(shown) or AnyOthers(shownLearned) }
+			AddItems(shown, nil, pct, hints, BOSS_TEXT_X, boss, columns)
+			AddItems(shownLearned, counts, nil, nil, BOSS_TEXT_X, boss, columns)
+			if #shown == 0 and #shownLearned == 0 then AddNote(emptyText) end
 			ui:AddGap(SECTION_GAP)
 		end
 
@@ -2863,13 +2966,9 @@ local function InstanceMode(cfg)
 			local keys = ns.Learn.KeysForBoss(boss)
 			for _, k in ipairs(keys) do usedKeys[k] = true end
 			if not collapsed then
-				-- how many drops, so a closed boss still says what it has
-				local count, visible = #boss.loot, #(K.VisibleItems(boss.loot))
-				local tag = visible < count and (visible .. " of " .. count .. " items")
-					or (count .. (count == 1 and " item" or " items"))
 				local plain = boss.trash or boss.unconfirmed
 				local kind = boss.trash and "trash" or (boss.unconfirmed and "unconfirmed") or nil
-				AddBoss((boss.wing and (boss.wing .. ":") or "") .. boss.name, boss.name, tag, kind, boss.loot, plain and {} or keys,
+				AddBoss((boss.wing and (boss.wing .. ":") or "") .. boss.name, boss.name, nil, kind, boss.loot, plain and {} or keys,
 					boss.trash and "No trash drops listed." or "No drops listed yet. Kill it and loot to record them here.",
 					boss.pct, boss.hints, not plain and boss or nil)
 			end

@@ -39,6 +39,14 @@ Scenarios (all by default), each for an Alliance Human Rogue at level 20 who has
   pvp-rep          the PvP tab on Warsong Gulch for a level 60 rogue Honored with the Silverwing
                    Sentinels, Honored and Revered open
   pvp-ranks        the PvP tab's rank rewards for a level 60 rank 9 rogue, ranks 8 to 10 open
+  look-wanted      the Raids tab on Molten Core for a level 60 rogue instead, three in the group and an alt
+                   wanting drops, one of them yours too, its first boss open: their names on the rows, how
+                   many are wanted on every boss
+  look-empty       the Dungeons tab for a level 60 rogue instead, My class on, on the dungeon with the most
+                   bosses that have nothing for a rogue: those dimmed
+  look-ranks       the PvP tab's rank rewards for a level 60 rank 9 rogue, nothing open: the vendors once at
+                   the top, the ranks above yours grey
+  look-classic-set the Sets tab on its first set with only Classic pieces, every section open
 
 Each is written to tools/preview/preview-<scenario>.png: the 880 x 620 window with its shadow
 (and the tooltip), at --scale pixels per UI unit (2 by default; 1 is the game at UI scale 1). Each run
@@ -61,7 +69,8 @@ import art  # noqa: E402
 TOOLS = os.path.dirname(HERE)
 SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dungeons-bosses", "search", "professions", "sets",
              "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd",
-             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks"]
+             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks",
+             "look-wanted", "look-empty", "look-ranks", "look-classic-set"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -252,9 +261,10 @@ MOCK.Measure = function(font, text, width, spacing) return MEASURE(font, text, w
 MOCK.side, MOCK.classFile, MOCK.raceID, MOCK.level = "Alliance", "ROGUE", 1, 20
 if SCENARIO == "quests-class" then MOCK.classFile, MOCK.level = "PALADIN", 58 end
 if SCENARIO == "raids-spec" then MOCK.classFile, MOCK.level = "PALADIN", 60 end
-if SCENARIO == "raids-barrow" or SCENARIO:match("^pvp") then MOCK.level = 60 end
+if SCENARIO == "raids-barrow" or SCENARIO:match("^pvp") or SCENARIO == "look-wanted" or SCENARIO == "look-empty"
+	or SCENARIO == "look-ranks" then MOCK.level = 60 end
 if SCENARIO == "pvp-rep" then MOCK.rep[890] = 10500 end
-if SCENARIO == "pvp-ranks" then MOCK.pvpRank = 9 end
+if SCENARIO == "pvp-ranks" or SCENARIO == "look-ranks" then MOCK.pvpRank = 9 end
 if SCENARIO == "dungeons-new" then MOCK.level = 38 end
 for id, name in pairs(MAPS) do MOCK.mapNames[id] = name end
 MOCK.done[65], MOCK.done[132], MOCK.done[135] = true, true, true
@@ -374,6 +384,44 @@ elseif SCENARIO:match("^pvp") then
 	end
 	UI:Refresh()
 	if SCENARIO == "pvp-premier" then HoverRow("item", function() return true end) end
+elseif SCENARIO == "look-wanted" then
+	local function Wants(names)
+		local t = {}
+		for _, name in ipairs(names) do t[ItemNamed(name)] = true end
+		return t
+	end
+	ns.Group.members.Brenna = { class = "PALADIN", items = Wants({ "Lawbringer Boots", "Choker of Enlightenment", "Medallion of Steadfast Might" }), time = time() }
+	ns.Group.members.Torvik = { class = "WARRIOR", items = Wants({ "Lawbringer Boots", "Gauntlets of Might", "Brutality Blade" }), time = time() }
+	ns.Group.members.Sylwen = { class = "PRIEST", items = Wants({ "Lawbringer Boots", "Aurastone Hammer" }), time = time() }
+	ns.db.chars["Caelith-Dreamscythe"] = { class = "MAGE", level = 60, wishlist = Wants({ "Arcanist Boots", "Felheart Gloves" }), owned = {} }
+	ns.Wishlist.Toggle(ItemNamed("Gauntlets of Might"))
+	OpenTab("raids")
+	UI:Select(ns.DungeonByKey.MC)
+	OpenFirstBoss(ns.DungeonByKey.MC)
+elseif SCENARIO == "look-empty" then
+	-- the dungeon with the most bosses that have nothing for the rogue
+	UI.toggles.myClass:Click()
+	local best, most = nil, 0
+	for _, d in ipairs(ns.Dungeons) do
+		UI:Select(d)
+		local n = 0
+		for _, e in ipairs(UI.entries) do if e.kind == "boss" and e.data.empty then n = n + 1 end end
+		if n > most then best, most = d, n end
+	end
+	assert(best, "no dungeon has a boss with nothing for a rogue")
+	UI:Select(best)
+elseif SCENARIO == "look-ranks" then
+	OpenTab("pvp")
+	for _, e in ipairs(ns.PvP) do if e.key == "RANKS" then UI:Select(e) end end
+elseif SCENARIO == "look-classic-set" then
+	OpenTab("sets")
+	for _, st in ipairs(ns.Sets) do
+		local all = true
+		for _, id in ipairs(st.pieces) do if not (ns.Items[id] and ns.Items[id][4] == 2) then all = false end end
+		if all then UI:Select(st); break end
+	end
+	for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
+	UI:Refresh()
 elseif SCENARIO == "raids-barrow" then
 	OpenTab("raids")
 	UI:Select(ns.DungeonByKey.BARROW)

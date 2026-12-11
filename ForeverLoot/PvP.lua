@@ -54,24 +54,88 @@ local function Row(e, s, itemID)
 	return { itemID = itemID, source = RowSource(e, itemID), from = from }
 end
 
--- Whether you've reached a section: your rank, your standing
+local function Plain(v)
+	if v ~= nil and issecretvalue and issecretvalue(v) then return nil end
+	return v
+end
+
+-- Whether you've reached a section: your rank, your standing. nil when there's nothing to reach
+-- (Premier gear) or the game doesn't say your rank.
 local function Reached(e, s)
 	if e.kind == "rank" then
 		local rank = ns.MyRank()
-		return rank ~= nil and rank >= s.rank
+		if rank == nil then return nil end
+		return rank >= s.rank
 	elseif e.kind == "rep" then
 		local standing = ns.Standing(s.faction)
 		return standing ~= nil and standing >= s.standing
 	end
-	return false
+	return nil
 end
 
--- The line under an entry's header with who sells it, and a map pin on them
-local function AddVendor(ui, npcID, right, rightColor)
+-- How far off a standing is when it's the next one up: "2,450 to go", from the game's reputation
+-- bar. nil when it isn't the next one, or the game doesn't say.
+local function ToGo(s)
+	local d = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(s.faction)
+	if type(d) ~= "table" then return nil end
+	local reaction, current, nextAt = Plain(d.reaction), Plain(d.currentStanding), Plain(d.nextReactionThreshold)
+	if type(reaction) ~= "number" or type(current) ~= "number" or type(nextAt) ~= "number" then return nil end
+	if reaction + 1 ~= s.standing or nextAt <= current then return nil end
+	return ns.Thousands(nextAt - current) .. " to go"
+end
+
+-- A quartermaster sells a copy of most rewards for each level bracket (Caretaker's Cape at 28, 38, 48
+-- and 58). Of each, only the copy for your level (the highest you can use) and the next one up are
+-- listed. Returns those, in the list's order, and how many it left out.
+local function ForMyLevel(items)
+	local level = ns.Spec.PlayerLevel()
+	local copies, order = {}, {}
+	for _, id in ipairs(items) do
+		local name = ns.Items[id] and ns.Items[id][1] or id
+		if not copies[name] then
+			copies[name] = {}
+			order[#order + 1] = name
+		end
+		table.insert(copies[name], { id = id, level = ns.Spec.RequiredLevel(id) })
+	end
+	local out = {}
+	for _, name in ipairs(order) do
+		local list, all = copies[name], #copies[name] == 1
+		for _, c in ipairs(list) do if not c.level then all = true end end
+		if all then
+			for _, c in ipairs(list) do out[#out + 1] = c.id end
+		else
+			local mine, nextUp
+			for _, c in ipairs(list) do
+				if c.level <= level and (not mine or c.level > mine.level) then mine = c end
+				if c.level > level and (not nextUp or c.level < nextUp.level) then nextUp = c end
+			end
+			if mine then out[#out + 1] = mine.id end
+			if nextUp then out[#out + 1] = nextUp.id end
+		end
+	end
+	return out, #items - #out
+end
+
+-- "Ranks 8-10, 12-13": the ranks a vendor sells for
+local function RanksText(ranks)
+	table.sort(ranks)
+	local runs, i = {}, 1
+	while i <= #ranks do
+		local j = i
+		while ranks[j + 1] == ranks[j] + 1 do j = j + 1 end
+		runs[#runs + 1] = ranks[i] .. (j > i and ("-" .. ranks[j]) or "")
+		i = j + 1
+	end
+	return (#ranks == 1 and "Rank " or "Ranks ") .. table.concat(runs, ", ")
+end
+
+-- A line with who sells it, and a map pin on them
+local function AddVendor(ui, npcID, right)
 	local giver = ns.VendorGiver(npcID)
 	if not giver then return end
 	ui:AddEntry("qline", QLINE_H, { text = "Sold by " .. (ns.VendorText(npcID) or giver[2]), color = C.white,
-		right = right, rightColor = rightColor, giver = giver, name = giver[2], tipTitle = giver[2],
+		right = right, giver = giver, name = giver[2], tipTitle = giver[2],
 		hint = "Click the pin for a map pin on them." })
 end
 
@@ -152,8 +216,8 @@ function PvP.ShowHeader(ui, h, e)
 	local parts = {}
 	local note
 	if e.kind == "honor" then
-		parts = { "Level 55", "Honor and Marks of Honor", "no rank needed", Sides(e) }
-		note = "Blue sets from your side's armor quartermaster, for Honor and Marks of Honor from each battleground."
+		parts = { "Level 55", "Honor and Marks of Honor" }
+		note = "Blue sets from your side's armor quartermaster. No rank needed."
 	elseif e.kind == "upgrade" then
 		parts = { "Level 60", "Honor rank 8 to 13", Sides(e) }
 		note = "Each epic piece is its blue Premier piece upgraded with that slot's Premier Emboldened Seal, bought with Honor once you reach its rank."
@@ -161,7 +225,7 @@ function PvP.ShowHeader(ui, h, e)
 		local rank = ns.MyRank()
 		parts[#parts + 1] = (rank and rank > 0) and ("You: " .. ns.RankText(rank)) or "No honor rank yet"
 		parts[#parts + 1] = Sides(e)
-		note = "What each honor rank lets you buy. Ranks you hold say reached."
+		note = "What each honor rank lets you buy."
 	else
 		parts[#parts + 1] = "Level " .. e.level .. "+"
 		for side, f in pairs(e.factions) do
@@ -177,48 +241,56 @@ function PvP.ShowHeader(ui, h, e)
 	h.about = "From Wowhead's Forever vendor lists and Forever's item data (" .. (ns.DATA_DATE or "") .. ")."
 end
 
+-- Who sells it first, once at the top (each side's before its sections when the game doesn't say
+-- yours; the rank vendors with the ranks each sells for), then a plate per set, rank or standing.
+-- Ranks and standings you haven't reached have grey names; the next standing says how far off it is.
 function PvP.Render(ui, e)
 	local sections = MySections(e)
-	local vendorShown = {}
-	local hiddenSets = 0
+	local vendors, ranksOf = {}, {}
 	for _, s in ipairs(sections) do
-		local vendor = s.vendor or (s.vendors and s.vendors[1])
-		-- the quartermaster first (each side's, for a battleground before its standings)
-		if e.kind ~= "rank" and vendor and not vendorShown[vendor] then
-			vendorShown[vendor] = true
-			local right, color
-			if e.kind == "rep" and s.faction then
-				local standing = ns.Standing(s.faction)
-				right = standing and ns.STANDINGS[standing] or nil
-				color = C.green
+		for _, npcID in ipairs(s.vendors or { s.vendor }) do
+			if not ranksOf[npcID] then
+				ranksOf[npcID] = {}
+				vendors[#vendors + 1] = { npc = npcID, side = s.side }
 			end
-			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
-			AddVendor(ui, vendor, right, color)
-			ui:AddGap(4)
+			if s.rank then table.insert(ranksOf[npcID], s.rank) end
 		end
-		local shown, hidden = K.VisibleItems(s.items)
+	end
+	local sideShown, hiddenSets = {}, 0
+	for _, s in ipairs(sections) do
+		if not sideShown[s.side] then
+			sideShown[s.side] = true
+			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+			for _, v in ipairs(vendors) do
+				if v.side == s.side then AddVendor(ui, v.npc, e.kind == "rank" and RanksText(ranksOf[v.npc]) or nil) end
+			end
+		end
+		local items, otherLevels = s.items, 0
+		if e.kind == "rep" then items, otherLevels = ForMyLevel(s.items) end
+		local shown, hidden = K.VisibleItems(items)
 		if #shown == 0 and hidden > 0 then
 			hiddenSets = hiddenSets + 1
 		else
 			local right = {}
 			if s.class then right[#right + 1] = ClassText(s.class) end
-			right[#right + 1] = hidden > 0 and (#shown .. " of " .. Count(#s.items, "item")) or Count(#s.items, "item")
-			if Reached(e, s) then right[#right + 1] = ns.Colorize(C.green, "reached") end
+			right[#right + 1] = hidden > 0 and (#shown .. " of " .. Count(#items, "item")) or Count(#items, "item")
+			if otherLevels > 0 then right[#right + 1] = otherLevels .. " at other levels" end
+			local reached = Reached(e, s)
+			if e.kind == "rep" and not reached then right[#right + 1] = ToGo(s) end
 			local title = s.name
 			if e.kind == "rep" and ns.MySide() == nil then
 				title = title .. " (" .. (e.factions[s.side] and e.factions[s.side][2] or ns.PVP_SIDES[s.side]) .. ")"
 			end
-			if not ui:AddSection("pvp:" .. e.key .. ":" .. s.side .. ":" .. s.name, title, table.concat(right, "   ·   ")) then
-				if e.kind == "rank" and vendor then
-					AddVendor(ui, vendor)
-				end
+			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+			if not ui:AddSection("pvp:" .. e.key .. ":" .. s.side .. ":" .. s.name, title, table.concat(right, "   ·   "), nil,
+				reached == false and { color = C.grey } or nil) then
 				ui:AddGap(2)
 				for _, itemID in ipairs(shown) do ui:AddEntry("item", ITEM_H, Row(e, s, itemID)) end
 			end
-			ui:AddGap(2)
 		end
 	end
 	if hiddenSets > 0 then
+		ui:AddGap(SECTION_GAP)
 		ui:AddEntry("note", NOTE_H, { text = Count(hiddenSets, e.kind == "rep" and "list" or "set") ..
 			" hidden by the My class / Hide Classic filters." })
 	end
@@ -233,7 +305,8 @@ function PvP.Find(filter)
 		for _, s in ipairs(MySections(e)) do
 			local extra = " pvp " .. K.Simplify(e.name .. " " .. s.name) .. " "
 			for _, itemID in ipairs(s.items) do
-				if not seen[itemID] and K.Visible(itemID) and K.Matches(K.SearchInfo(itemID), terms, filter, extra) then
+				local words = extra .. (ns.Wishlist.IsWanted(itemID) and " wanted wishlist " or "")
+				if not seen[itemID] and K.Visible(itemID) and K.Matches(K.SearchInfo(itemID), terms, filter, words) then
 					seen[itemID] = true
 					local row = Row(e, s, itemID)
 					row.section = s.name

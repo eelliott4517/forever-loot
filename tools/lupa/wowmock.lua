@@ -487,6 +487,14 @@ local function Reaction(rep)
 	elseif rep >= 3000 then return 5 elseif rep >= 0 then return 4 end
 	return 3
 end
+-- Where the standing that much reputation reaches starts and ends (absolute, as the game gives them)
+local BOUNDS = { -42000, -6000, -3000, 0, 3000, 9000, 21000, 42000, 42999 }
+local function Thresholds(rep)
+	for i = #BOUNDS - 1, 1, -1 do
+		if rep >= BOUNDS[i] then return BOUNDS[i], BOUNDS[i + 1] end
+	end
+	return BOUNDS[1], BOUNDS[2]
+end
 -- Your honor rank: MOCK.pvpRank (1 to 14), none by default. The game counts from 5.
 MOCK.pvpRank = 0
 function UnitPVPRank(unit)
@@ -497,8 +505,9 @@ C_Reputation = { GetFactionDataByID = function(id)
 	assert(type(id) == "number", "GetFactionDataByID needs a faction id")
 	local rep = MOCK.rep[id]
 	if rep == nil then return nil end
+	local low, high = Thresholds(rep)
 	return { factionID = id, name = FACTION_NAMES[id] or ("Faction " .. id), reaction = Reaction(rep), currentStanding = rep,
-		currentReactionThreshold = 0, nextReactionThreshold = 3000, isHeader = false }
+		currentReactionThreshold = low, nextReactionThreshold = high, isHeader = false }
 end }
 
 -- What you wear: MOCK.worn[inventory slot] = item link

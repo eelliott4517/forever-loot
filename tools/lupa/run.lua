@@ -733,11 +733,11 @@ end
 if blocked then
 	UI:Select(blocked.d)
 	openAll()
-	local noted = false
-	for _, e in ipairs(entries("note")) do
-		if e.data.text:find("hidden by the My class / Hide Classic filters", 1, true) then noted = true end
-	end
-	check(noted, "a boss with nothing for your class says the filter hid its " .. #blocked.b.loot .. " drops")
+	-- (1.16.0: it's dimmed and doesn't open; its count says why)
+	local dimmed
+	for _, e in ipairs(entries("boss")) do if e.data.name == blocked.b.name then dimmed = e.data end end
+	check(dimmed and dimmed.empty and dimmed.id == nil and dimmed.tag:find("^0 of " .. #blocked.b.loot),
+		"a boss with nothing for your class says the filter hid its " .. #blocked.b.loot .. " drops", dimmed and dimmed.tag)
 end
 UI:Select(dm)
 UI.toggles.hideClassic:Click()
@@ -1915,9 +1915,10 @@ check(not trash.levelPlate:IsShown() and not trash.level:IsShown(), "trash drops
 UI:Select(ns.DungeonByKey.HOT)
 local faldrim
 for _, w in ipairs(painted("boss")) do if w.boss.name == "Faldrim Anvilmar" then faldrim = w end end
-check(faldrim and faldrim.portrait:IsShown() and not faldrim.face:IsShown() and faldrim.portrait:GetTexture() == ns.UnknownBossArt
-	and faldrim.portrait:GetAlpha() < 1, "a Forever boss with neither gets the journal's silhouette, dimmed")
-check(faldrim.levelPlate:IsShown() and faldrim.level:GetText() == "14", "a Forever boss's level comes from the wiki",
+check(faldrim and not faldrim.portrait:IsShown() and faldrim.face:IsShown() and faldrim.ring:IsShown() and faldrim.face._color
+	and #faldrim.face._masks == 1, "a Forever boss with neither gets the ring around a round dark disc")
+check(not faldrim.levelPlate:IsShown() and faldrim.level:GetText() == "14" and faldrim.level:GetPoint(1) == "CENTER"
+	and select(2, faldrim.level:GetPoint(1)) == faldrim.face, "a Forever boss's level comes from the wiki, in the disc",
 	faldrim.level:GetText())
 UI:Select(ns.DungeonByKey.DM)
 UI.loot:ScrollToTop()
@@ -1981,7 +1982,7 @@ check(ns.db.bossLevels["Faldrim Anvilmar"] == 18, "targeting Faldrim Anvilmar le
 UI:Select(ns.DungeonByKey.HOT)
 UI.loot:ScrollToTop()
 local faldrim = boss("Faldrim Anvilmar")
-check(faldrim and faldrim.levelPlate:IsShown() and faldrim.level:GetText() == "18", "and his portrait shows it")
+check(faldrim and faldrim.face:IsShown() and faldrim.level:IsShown() and faldrim.level:GetText() == "18", "and his portrait shows it")
 -- a player or a Classic boss isn't recorded
 MOCK.units.target = { guid = "Player-1-0ABC", name = "Faldrim Anvilmar", level = 3, player = true }
 MOCK.Fire("PLAYER_TARGET_CHANGED")
@@ -2520,15 +2521,16 @@ for _, e in ipairs(entries("item")) do if e.data.itemID == 272498 then cowl = e.
 check(cowl and cowl.source == "Seal · 2,650 Honor" and cowl.from:find("Premier Magus Hood", 1, true)
 	and cowl.from:find("Rank 13 (Warlord)", 1, true), "the Warlord's cowl is the hood plus a rank 13 Seal", cowl and cowl.from)
 
--- rank rewards: the ranks you hold say reached
+-- rank rewards: the ranks you don't hold yet are grey (1.16.0: no "reached")
 MOCK.faction, MOCK.pvpRank = "Alliance", 8
 UI:Select(ns.PvP[3])
 local reached, notYet
 for _, w in ipairs(entries("wing")) do
-	if w.data.text:find("^Rank 8:") then reached = w.data.right end
-	if w.data.text:find("^Rank 9:") then notYet = w.data.right end
+	if w.data.text:find("^Rank 8:") then reached = w.data end
+	if w.data.text:find("^Rank 9:") then notYet = w.data end
 end
-check(reached and reached:find("reached", 1, true) and notYet and not notYet:find("reached", 1, true), "rank 8 reached, rank 9 not", tostring(reached) .. " / " .. tostring(notYet))
+check(reached and reached.color == nil and not reached.right:find("reached", 1, true) and notYet and notYet.color == ns.COLORS.grey,
+	"rank 8 reached, rank 9 not", tostring(reached and reached.right))
 check(UI.header.meta:GetText():find("Rank 8 (Knight-Captain)", 1, true), "the header says your rank", UI.header.meta:GetText())
 MOCK.pvpRank = 0
 
@@ -2592,6 +2594,290 @@ for _, f in ipairs({ "Alliance", "Horde", false }) do
 	for _, e in ipairs(ns.PvP) do UI:Select(e); openAll() end
 end
 check(true, "every PvP view renders for either side or none")
+MOCK.level, MOCK.faction = level, faction
+wipe(UI.sections)
+tab("dungeons"):Click()
+end)()
+
+---------------------------------------------------------------- 1.16.0: look
+;(function()
+local K, C, Group = ns.UIKit, ns.COLORS, ns.Group
+local level, faction = MOCK.level, MOCK.faction
+wipeFilters()
+wipe(UI.sections)
+wipe(ns.char.wishlist)
+-- the x of a right-anchored point, SetPoint("RIGHT", x, y) or SetPoint("RIGHT", rel, "LEFT", x, y)
+local function rightX(fs)
+	local p, a, _, c = fs:GetPoint(1)
+	if p ~= "RIGHT" then return nil end
+	return type(a) == "number" and a or c
+end
+local function paintedFor(kind, data)
+	for _, w in ipairs(painted(kind)) do if w.entry == data then return w end end
+end
+local function itemRow(itemID)
+	for _, r in ipairs(painted("item")) do if r.itemID == itemID then return r end end
+end
+local RATE_COLUMN, WANTED_COLUMN = 40 + 6, 120 + 10
+
+-- one right edge
+check(K.TEXT_RIGHT == -28, "one right edge for every row's right text", K.TEXT_RIGHT)
+tab("dungeons"):Click()
+UI:Select(ns.DungeonByKey.SM)
+local wing = painted("wing")[1]
+check(wing and rightX(wing.levels) == K.TEXT_RIGHT, "a wing's levels end at it", wing and rightX(wing.levels))
+UI:Select(ns.DungeonByKey.DM)
+openAll(true)
+local boss = painted("boss")[1]
+local qline
+for _, e in ipairs(entries("qline")) do
+	if not qline then
+		UI.loot:ScrollTo(e.y)
+		qline = paintedFor("qline", e.data)
+	end
+end
+UI.loot:ScrollTo(0)
+check(boss and rightX(boss.tag) == K.TEXT_RIGHT, "so does a boss's count", boss and rightX(boss.tag))
+check(qline and rightX(qline.right) == K.TEXT_RIGHT, "and a quest line's right text", qline and rightX(qline.right))
+local plain
+for _, r in ipairs(painted("item")) do
+	if not r.pctValue and not r.rateColumn and not r.wantColumn and not r.sourceText then plain = r end
+end
+check(plain and rightX(plain.type) == K.TEXT_RIGHT and not plain.pct:IsShown(),
+	"a boss with no drop rates keeps no column for them: its types end at the edge", plain and rightX(plain.type))
+local typesFixed = true
+for _, r in ipairs(painted("item")) do
+	local want = math.max(96, math.ceil(#(r.type:GetText() or "") * 6))
+	if r.type:GetWidth() ~= want then typesFixed = false end
+end
+check(typesFixed, "an item's type is 96 wide (more if it needs it), so the tags before it line up")
+
+-- Molten Core: its rates in their column, Classic said once
+tab("raids"):Click()
+UI:Select(ns.DungeonByKey.MC)
+UI:SectionState()["d:MC:b:" .. ns.DungeonByKey.MC.bosses[1].name] = true
+UI:Refresh()
+local rated, classicTags, classicRows = 0, 0, 0
+for _, r in ipairs(painted("item")) do
+	if ns.Items[r.itemID][4] == 2 then classicRows = classicRows + 1 end
+	if r.pctValue and r.pct:IsShown() and rightX(r.pct) == K.TEXT_RIGHT and rightX(r.type) == K.TEXT_RIGHT - RATE_COLUMN then
+		rated = rated + 1
+	end
+	if r.badge:IsShown() and r.badge:GetText() == "Classic" then classicTags = classicTags + 1 end
+end
+local first = ns.DungeonByKey.MC.bosses[1]
+check(rated > 0 and rated == #painted("item"), "a boss's drop rates end at the edge, its types just left of them",
+	rated .. " of " .. #painted("item"))
+check(classicTags == 0 and classicRows > 0, "a Classic raid's drops don't each say Classic", classicTags .. " of " .. classicRows)
+UI.searchBox:Type("lawbringer")
+openAll()
+local tagged
+for _, r in ipairs(painted("item")) do if r.badge:IsShown() and r.badge:GetText() == "Classic" then tagged = true end end
+check(tagged, "search results still do")
+UI:ClearSearch()
+
+-- who wants it: names in class colors where the rate was, the rate in the tooltip
+local x, y, z, mine = first.loot[1], first.loot[2], first.loot[3], first.loot[4]
+local now = time()
+Group.members.Bob = { class = "PALADIN", items = { [x] = true }, time = now }
+Group.members.Carl = { class = "WARRIOR", items = { [x] = true }, time = now }
+ns.db.chars["Altmage-MockRealm"] = { class = "MAGE", level = 60, wishlist = { [x] = true, [y] = true }, owned = {} }
+ns.Wishlist.Toggle(mine)
+UI:Refresh()
+local rx, ry, rz, rmine = itemRow(x), itemRow(y), itemRow(z), itemRow(mine)
+check(rx and rx.who:IsShown() and not rx.pct:IsShown() and rx.who:GetText():find("Bob", 1, true) and rx.who:GetText():find("Carl", 1, true)
+	and rx.who:GetText():find(" %+1$") and rx.who:GetText():find("|c", 1, true), "an item three others want names two, in class colors, then +1",
+	rx and rx.who:GetText())
+check(ry and ry.who:GetText() == ns.ClassName("Altmage", "MAGE"), "one an alt wants names the alt", ry and ry.who:GetText())
+check(rx and rightX(rx.who) == K.TEXT_RIGHT and rightX(rx.type) == K.TEXT_RIGHT - WANTED_COLUMN and rz
+	and rightX(rz.type) == K.TEXT_RIGHT - WANTED_COLUMN and rz.pct:IsShown(),
+	"the boss's other drops keep their rates and line up with the names", rz and rightX(rz.type))
+check(rmine and rmine.wanted:IsShown() and not rmine.who:IsShown(), "your own want is the star, not a name")
+local tips = K.LootTooltipLines and K.LootTooltipLines(rx) or nil
+local bossBar
+for _, b in ipairs(painted("boss")) do if b.entry.name == first.name then bossBar = b end end
+check(bossBar and bossBar.entry.tag:find("   ·   3 wanted$"), "the boss's count says how many drops are wanted", bossBar and bossBar.entry.tag)
+check(entries("boss")[2].data.tag:find("wanted", 1, true) == nil, "a boss nobody wants anything from doesn't say it")
+
+-- the star: not on your own wishlist, yes on an alt's
+ns.db.chars["Altmage-MockRealm"].wishlist[mine] = true
+tab("wishlist"):Click()
+UI:Select(UI.modes.wishlist.Entries()[1])
+openAll()
+local own = itemRow(mine)
+check(own and not own.wanted:IsShown() and not own.who:IsShown() and own.source:IsShown(),
+	"your own wishlist doesn't star its rows, and keeps where each comes from")
+local altEntry
+for _, e in ipairs(UI.modes.wishlist.Entries()) do if e.alt then altEntry = e end end
+UI:Select(altEntry)
+openAll()
+local alts = itemRow(mine)
+check(alts and alts.wanted:IsShown(), "an alt's wishlist stars what's on yours")
+ns.Wishlist.Toggle(mine)
+wipe(Group.members)
+ns.db.chars["Altmage-MockRealm"] = nil
+
+-- a boss the filters leave empty: dimmed, no plus, doesn't open
+tab("dungeons"):Click()
+ns.char.filters.myClass = true
+local empty
+for _, d in ipairs(ns.Dungeons) do
+	UI:Select(d)
+	for _, e in ipairs(UI.entries) do if e.kind == "boss" and e.data.empty then empty = empty or e end end
+	if empty then break end
+end
+if empty then UI.loot:ScrollTo(empty.y) end
+local eb = empty and paintedFor("boss", empty.data)
+check(eb and eb.name._textColor[1] == C.grey[1] and eb._mouse == false and not eb.icon:IsShown() and eb.sectionId == nil,
+	"a boss with nothing left after the filters is grey, has no plus and doesn't open", empty and empty.data.name)
+UI.loot:ScrollTo(0)
+wipeFilters()
+
+-- the list: a search's counts under the names, Sets' right column as wide as its level
+UI.searchBox:Type("gloves")
+local counted
+for _, r in ipairs(listRows()) do
+	if r.count:IsShown() and r.entry then
+		local p, rel = r.count:GetPoint(1)
+		counted = p == "TOPRIGHT" and rel == r.sub and r.sub:GetWidth() == r.name:GetWidth() - 30
+	end
+end
+check(counted, "a search's match count sits under the name, at the right, and the name keeps its width")
+UI:ClearSearch()
+tab("sets"):Click()
+local narrow = true
+for _, r in ipairs(listRows()) do if r.levels:GetWidth() == 44 then narrow = false end end
+check(narrow, "the Sets list's level column is only as wide as the level")
+
+-- Sets: bonuses where the icons start, each row as tall as its text
+local defias
+for _, st in ipairs(ns.Sets) do if st.name == "Defias Leather" then defias = st end end
+UI:Select(defias)
+openAll()
+local sized, at24 = true, true
+for _, e in ipairs(entries("text")) do
+	local lines = math.max(1, math.ceil(#e.data.text * 6 / (UI.contentWidth - 24 - 10)))
+	if e.h ~= 12 * lines + 8 then sized = false end
+end
+for _, w in ipairs(painted("text")) do
+	local _, a = w.text:GetPoint(1)
+	if a ~= 24 then at24 = false end
+end
+check(#entries("text") == #defias.bonuses and sized, "a bonus row is as tall as its wrapped text")
+check(at24 and #painted("text") > 0, "and starts where the pieces' icons do")
+local allClassic
+for _, st in ipairs(ns.Sets) do
+	local all = #st.pieces > 0
+	for _, id in ipairs(st.pieces) do if not (ns.Items[id] and ns.Items[id][4] == 2) then all = false end end
+	if all then allClassic = allClassic or st end
+end
+UI:Select(allClassic)
+openAll()
+local said = 0
+for _, r in ipairs(painted("item")) do if r.badge:IsShown() and r.badge:GetText() == "Classic" then said = said + 1 end end
+check(allClassic and #painted("item") > 0 and said == 0, "an all-Classic set's pieces don't each say Classic", allClassic and allClassic.name)
+
+-- PvP
+MOCK.level, MOCK.faction, MOCK.classFile = 60, "Alliance", "ROGUE"
+tab("pvp"):Click()
+UI:Select(ns.PvP[1])
+check(UI.header.meta:GetText() == "Level 55   ·   Honor and Marks of Honor", "Premier gear's header", UI.header.meta:GetText())
+local plates, gaps = entries("wing"), true
+for i = 2, #plates do
+	if plates[i].y - (plates[i - 1].y + plates[i - 1].h) ~= K.SECTION_GAP then gaps = false end
+end
+check(#plates > 1 and gaps, "closed plates have a gap between them")
+
+-- rank rewards: who sells them once, at the top; the ranks you haven't reached grey
+MOCK.pvpRank = 8
+UI:Select(ns.PvP[3])
+local lines, firstWing, said = {}, nil, false
+for i, e in ipairs(UI.entries) do
+	if e.kind == "qline" then lines[#lines + 1] = e end
+	if e.kind == "wing" and not firstWing then firstWing = i end
+	if (e.data.right or ""):find("reached", 1, true) then said = true end
+end
+local before = true
+for _, l in ipairs(lines) do if l.y > UI.entries[firstWing].y then before = false end end
+check(#lines == 4 and before and lines[2].data.right == "Ranks 8-10, 12-13", "the rank vendors are listed once, at the top, with their ranks",
+	#lines .. " / " .. tostring(lines[2] and lines[2].data.right))
+local grey, gold = 0, 0
+for _, w in ipairs(entries("wing")) do
+	local rank = tonumber(w.data.text:match("^Rank (%d+)"))
+	if rank and rank > 8 and w.data.color == C.grey then grey = grey + 1 end
+	if rank and rank <= 8 and w.data.color == nil then gold = gold + 1 end
+end
+check(not said and grey == 6 and gold == 8, "ranks above yours are grey, nothing says reached", grey .. " grey, " .. gold .. " gold")
+MOCK.pvpRank = 0
+
+-- a battleground: each reward's copy for your level and the next one up
+MOCK.rep[890] = 10500
+local wsg
+for _, e in ipairs(ns.PvP) do if e.key == "WSG" then wsg = e end end
+UI:Select(wsg)
+local vendorLine = entries("qline")[1]
+check(#entries("qline") == 1 and vendorLine.data.right == nil, "the quartermaster's line doesn't repeat your standing")
+local sections = {}
+for _, s in ipairs(wsg.sections) do if s.side == 1 then sections[s.name] = s end end
+local byName = {}
+for _, w in ipairs(entries("wing")) do byName[w.data.text] = w.data end
+check(byName.Honored and byName.Honored.color == nil and byName.Revered.color == C.grey and byName.Exalted.color == C.grey,
+	"standings you haven't reached are grey")
+check(byName.Revered.right:find("   ·   10,500 to go$") and not byName.Exalted.right:find("to go", 1, true)
+	and not byName.Honored.right:find("to go", 1, true), "the next standing up says how far off it is", byName.Revered.right)
+UI:SectionState()[byName.Honored.id] = true
+UI:Refresh()
+local names, twice, shown = {}, false, 0
+for _, e in ipairs(entries("item")) do
+	local name = ns.Items[e.data.itemID][1]
+	if names[name] then twice = true end
+	names[name] = true
+	shown = shown + 1
+end
+local left = #sections.Honored.items - shown
+check(shown > 0 and not twice and left > 0 and byName.Honored.right:find("   ·   " .. left .. " at other levels", 1, true),
+	"at 60 each Honored reward is listed once, the copies for other levels counted", byName.Honored.right)
+MOCK.level = 25
+UI:Refresh()
+local copies = {}
+for _, e in ipairs(entries("item")) do
+	local name = ns.Items[e.data.itemID][1]
+	copies[name] = copies[name] or {}
+	table.insert(copies[name], ns.Spec.RequiredLevel(e.data.itemID) or 0)
+end
+local pairsOk, two = true, 0
+for _, list in pairs(copies) do
+	if #list > 2 then pairsOk = false end
+	if #list == 2 then
+		two = two + 1
+		table.sort(list)
+		if not (list[1] <= 25 and list[2] > 25) then pairsOk = false end
+	end
+end
+check(pairsOk and two > 0, "at 25 it's the copy you can use now and the next one up", two)
+MOCK.rep[890] = nil
+UI:Refresh()
+byName = {}
+for _, w in ipairs(entries("wing")) do byName[w.data.text] = w.data end
+check(byName.Friendly and not byName.Friendly.right:find("to go", 1, true), "no standing, no to go")
+local real = C_Reputation.GetFactionDataByID
+C_Reputation.GetFactionDataByID = function(id)
+	return { factionID = id, reaction = MOCK.Secret(), currentStanding = MOCK.Secret(), nextReactionThreshold = MOCK.Secret() }
+end
+local ok = pcall(UI.Refresh, UI)
+byName = {}
+for _, w in ipairs(entries("wing")) do byName[w.data.text] = w.data end
+check(ok and byName.Friendly and not byName.Friendly.right:find("to go", 1, true), "a secret standing is left out, not an error")
+C_Reputation.GetFactionDataByID = real
+wipe(UI.sections)
+
+-- the PvP search knows what's on your wishlist
+ns.Wishlist.Toggle(272457)
+MOCK.faction = "Horde"
+tab("pvp"):Click()
+check(search("wanted") == 1, "a PvP search for wanted finds your wishlisted piece", #entries("item"))
+UI:ClearSearch()
+ns.Wishlist.Toggle(272457)
 MOCK.level, MOCK.faction = level, faction
 wipe(UI.sections)
 tab("dungeons"):Click()
