@@ -8,6 +8,8 @@ Inputs (see README; tools/refresh.py fetches them):
   raw/raid_zones.json, raw/raid_npcs.json
   raw/wowtbc/<slug>.json                wowtbc.gg Forever dungeon loot tables and quests (new drops,
                                         drop chances)
+  raw/wowtbc/raids/<slug>.json          wowtbc.gg Forever raid loot tables (Forever's own tables for the
+                                        raids it has opened)
   raw/wiki.json                         warcraft.wiki.gg's boss and trash loot tables for Forever's own
                                         dungeons and raids (wiki.py)
   dungeons.py, raids.py                 curated instance + boss lists
@@ -19,6 +21,12 @@ lists (looked up on Wowhead by name). quest_chains.py adds what comes before eac
 where every quest starts (ns.QuestInfo). Item sets come from the item tooltips: every set
 with a piece in the loot, the quest rewards or what the recipes in ProfessionData.lua make
 is listed with all its pieces.
+
+A raid with a wowtbc.gg table (one Forever has opened) takes its loot from it. The drops Wowhead's
+zone and boss pages give its bosses (Classic's, for Onyxia) are kept only where the item's tooltip in
+Wowhead's Forever database still says that boss drops it ("Dropped by"), so refresh the tooltips
+(refresh.py's --item-age) before trusting that check. Drops wowtbc.gg lists with no boss ("Unknown")
+go under "Boss not confirmed".
 
 Each item is then looked up in Wowhead's Forever database. Items Forever still has
 use their Forever name, type and tooltip text. Items it doesn't have (Forever
@@ -129,8 +137,15 @@ def load_wiki():
 WIKI_LOOT = load_wiki()
 
 
-def load_tbc(slug):
-    with open(os.path.join(RAW, "wowtbc", f"{slug}.json")) as f:
+RAID_KEYS = {r["key"] for r in RAIDS}
+TBC_TRASH = ("Trash", "Trash Drop", "Trash Drops")
+TBC_NO_BOSS = ("Unknown",)     # wowtbc.gg's raid drops that no one has tied to a boss yet
+
+
+def load_tbc(d, slug):
+    """A wowtbc.gg loot table: raw/wowtbc/<slug>.json for a dungeon, raw/wowtbc/raids/<slug>.json for a raid"""
+    folder = ("wowtbc", "raids") if d["key"] in RAID_KEYS else ("wowtbc",)
+    with open(os.path.join(RAW, *folder, f"{slug}.json")) as f:
         ctx = json.load(f)["result"]["pageContext"]
     loot = (ctx.get("loot") or [{}])[0]
     return loot, {g["id"]: g for g in ctx.get("gearData") or []}
@@ -259,6 +274,12 @@ class Build:
             add_boss(b)
         trash = Loot()
         unassigned = defaultdict(list)
+        # A raid Forever has opened has a wowtbc.gg table of Forever's own loot. What Wowhead's zone and
+        # boss pages say its bosses drop (Classic's loot, for Onyxia) waits here for step 3a, which
+        # keeps what Wowhead's Forever tooltips still credit to the same boss.
+        forever_table = raid and bool(d.get("tbc"))
+        held = defaultdict(set)   # boss name -> item ids
+        tbc_unplaced = []         # wowtbc.gg drops with no boss
 
         # 1) Wowhead zone drops, Forever first
         for label, plist in ((WH, forever), (WHC, classic)):
@@ -277,9 +298,14 @@ class Build:
                     if owners:
                         if x["q"] >= MIN_BOSS_QUALITY:
                             for b in owners:
-                                b["loot"].add(iid, label)
-                            if raid and label == WHC:
+                                if forever_table:
+                                    held[b["name"]].add(iid)
+                                else:
+                                    b["loot"].add(iid, label)
+                            if raid and label == WHC and not forever_table:
                                 self.era_listed.add(iid)
+                    elif forever_table:
+                        continue          # Forever's raid trash is on its wowtbc.gg table
                     elif x["q"] >= MIN_TRASH_QUALITY:
                         trash.add(iid, label)
                         for m in era_srcs:
@@ -300,6 +326,12 @@ class Build:
                         iid, pct = x["id"], page_pct(x)
                         if iid in SOD_RANGE or (x.get("q") or 0) < 3:
                             continue
+                        if forever_table:
+                            # the page's drop chances aren't Forever's table's
+                            if iid in held.get(b["name"], ()) or (pct and pct >= MIN_PAGE_PCT
+                                                          and not (iid in self.shared and pct < SHARED_PCT)):
+                                held[b["name"]].add(iid)
+                            continue
                         if iid in b["loot"].items:
                             if pct and iid not in b["loot"].pct:
                                 b["loot"].pct[iid] = pct
@@ -308,11 +340,11 @@ class Build:
                             if label == WHC:
                                 self.era_listed.add(iid)
 
-        # 3) wowtbc.gg boss tables (dungeons)
+        # 3) wowtbc.gg boss tables (dungeons, and the raids Forever has opened)
         zone_quests = {norm(q["name"]) for z in d["zones"] for q in (self.pages.get(f"forever_zone_{z}") or {}).get("quests", [])
                        if q.get("cat") is not None}
         for slug, wing in (d.get("tbc") or {}).items():
-            loot, gear = load_tbc(slug)
+            loot, gear = load_tbc(d, slug)
             quest_names = zone_quests | {norm(p) for tq in loot.get("quests") or [] for p in quest_name_parts(tq["name"])}
             for tb in loot.get("bosses", []):
                 news = set(tb.get("new", []))
@@ -322,7 +354,10 @@ class Build:
                 if norm(tb["name"]) not in by_name and all(norm(p) in quest_names for p in parts):
                     self.tbc_quest_rewards[d["key"]].append(dict(name=tb["name"], items=tb["items"], new=tb.get("new", [])))
                     continue
-                if tb["name"] in ("Trash", "Trash Drop", "Trash Drops"):
+                if tb["name"] in TBC_NO_BOSS:
+                    tbc_unplaced += [i for i in tb["items"] if i not in SOD_RANGE and i not in tbc_unplaced]
+                    continue
+                if tb["name"] in TBC_TRASH:
                     target = None
                 else:
                     target = by_name.get(norm(tb["name"]))
@@ -330,7 +365,10 @@ class Build:
                         target = add_boss(dict(name=tb["name"], wing=wing))
                         self.report.append(f"   {d['name']}: added boss from wowtbc.gg: {tb['name']}")
                 for iid in tb["items"]:
-                    if iid in SOD_RANGE:
+                    # Forever's Onyxia drops three of Season of Discovery's Onyxia items (Deceit,
+                    # Dragonslayer's Javelin, Key to the Kingdom), which wowtbc.gg marks new; resolve()
+                    # leaves out any that Forever's database doesn't have
+                    if iid in SOD_RANGE and not (raid and iid in news):
                         continue
                     g = gear.get(iid, {})
                     chance = g.get("drop_chance")
@@ -341,8 +379,24 @@ class Build:
                         target["loot"].add(iid, TBC, pct)
                     if iid in news and iid >= ORIGINAL_IDS:   # wowtbc.gg also calls reworked items new
                         self.new_ids.add(iid)
-                    elif not d.get("new"):
+                    elif not (d.get("new") or d.get("status") == "new"):
                         self.era_listed.add(iid)
+
+        # 3a) A raid Forever has opened: the drops Wowhead's pages gave its bosses, where Wowhead's
+        # Forever tooltip still names the same boss ("Dropped by")
+        if any(held.values()):
+            info = item_info.fetch(sorted({i for ids in held.values() for i in ids}), "forever")
+            for b in bosses:
+                names = {norm(n) for n in [b["name"]] + b.get("aliases", [])}
+                left_out = []
+                for iid in sorted(held.get(b["name"], ())):
+                    if norm(item_info.dropped_by(info.get(iid)) or "") in names:
+                        b["loot"].add(iid, WH)
+                    elif iid not in b["loot"].items:
+                        left_out.append(iid)
+                if left_out:
+                    self.report.append(f"   {d['name']}: left out {len(left_out)} older Wowhead drops of {b['name']} that "
+                                       f"Wowhead's Forever tooltips don't credit to it: {', '.join(map(str, left_out))}")
 
         for (npc_id, npc_name), names in sorted(unassigned.items(), key=lambda kv: -len(kv[1])):
             self.report.append(f"   {d['name']}: trash source {npc_name} ({npc_id}): {', '.join(names[:3])}")
@@ -383,10 +437,17 @@ class Build:
                     target["loot"].add(x["id"], WH)
                     self.new_ids.add(x["id"])
 
-        # 5) Datamined new items without a confirmed boss (until a table above places one)
+        # 5) Datamined new items without a confirmed boss (until a table above places one), and the
+        # drops wowtbc.gg lists with no boss
         extra = Loot()
         hints = {}
         placed = {i for b in bosses for i in b["loot"].items}
+        unplaced = [i for i in tbc_unplaced if i not in placed]
+        for iid in unplaced:
+            extra.add(iid, TBC)
+            self.unconfirmed_ids.add(iid)
+        if unplaced:
+            self.report.append(f"   {d['name']}: wowtbc.gg lists {len(unplaced)} drops with no boss (Boss not confirmed)")
         for iid, hint in UNCONFIRMED.get(d["key"], []):
             if iid in placed:
                 boss = next(b["name"] for b in bosses if iid in b["loot"].items)
@@ -470,7 +531,7 @@ class Build:
                 self.chains.item_starts[q["id"]] = ["item", item["id"], item["name"]]
         extra = []
         for slug in (d.get("tbc") or {}):
-            loot, _ = load_tbc(slug)
+            loot, _ = load_tbc(d, slug)
             for tq in (loot.get("quests") or []) + self.tbc_quest_rewards.pop(d["key"], []):
                 side = SIDES.get(tq.get("faction"))
                 sod = [i for i in tq.get("items", []) if i in SOD_REWARDS]
@@ -812,8 +873,12 @@ def main():
             if el:
                 used.update(el)
                 hint_lua = ", ".join(f"[{i}] = {lua_str(hints[i])}" for i in el if i in hints)
+                datamined = sum(1 for i in el if DATAMINED in extra.sources[i])
+                tag = ("Datamined on Wowhead" if datamined == len(el) else
+                       "Listed on wowtbc.gg with no boss" if not datamined else
+                       "Datamined on Wowhead or listed on wowtbc.gg with no boss")
                 L.append('\t\t\t{ name = "Boss not confirmed", unconfirmed = true, '
-                         'tag = "Datamined on Wowhead", loot = ' + id_list(el)
+                         f'tag = {lua_str(tag)}, loot = ' + id_list(el)
                          + (f", hints = {{ {hint_lua} }}" if hint_lua else "") + " },")
             L.append("\t\t},")
             emit_quests(quests)

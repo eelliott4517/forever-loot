@@ -7,6 +7,7 @@ ADDITIONS: confirmed boss drops (checked 2026-09-23)
   DM     Wowhead news "WoW: Forever Introduces New Item Sets" (First Mate Band, Mr. Smite)
   RFC    Mobalytics "Rage Fire Chasm - Bosses, Loot & Quests" (Satyrskin Cloak, Bazzalan)
   STOCKS Mobalytics "The Stockade Dungeon Guide" (Nightskulker Ring, Targorr; Repurposed Rack, Hamhock)
+  BARROW Wowhead's Forever item tooltips (2026-12-11): each Corrupted Shard's "Dropped by" line
 
 UNCONFIRMED: new Forever items that no site has tied to a boss yet. Wowhead's Forever
 database has them (datamined from the client), and Blizzard created each dungeon's new
@@ -43,6 +44,16 @@ ADDITIONS = {
         dict(boss="Targorr the Dread", items=[273820], source=MOBA),   # Nightskulker Ring
         dict(boss="Hamhock", items=[273811], source=MOBA),             # Repurposed Rack
     ],
+    # The Barrow Deeps shards (unique, bind-on-pickup, combined into something new). Datamined since
+    # September; since the raid opened Wowhead's tooltips name the boss each one drops from. wowtbc.gg
+    # doesn't list them.
+    "BARROW": [
+        dict(boss="Chillhowl", items=[277172], source=WOWHEAD),                  # Corrupted Chillhowl Shard
+        dict(boss="Khalith the Dreadspinner", items=[277174], source=WOWHEAD),   # Corrupted Dreadspinner Shard
+        dict(boss="Elder Tangleclaw", items=[277175], source=WOWHEAD),           # Corrupted Tangleclaw Shard
+        dict(boss="Well of Sorrow", items=[277178], source=WOWHEAD),             # Corrupted Sorrowful Shard
+        dict(boss="Amethrax", items=[277179], source=WOWHEAD),                   # Corrupted Amethrax Shard
+    ],
 }
 
 # dungeon key -> [(item id, boss the name points at or None)]
@@ -62,13 +73,8 @@ LEFTOVER_QUESTS = {
     78917: "The Heart of the Void",   # and its Horde copy
 }
 
-# Raids. The Barrow Deeps shards are unique, bind-on-pickup and named after its bosses;
-# Wowhead has them datamined (ids 277172-277179), with no source yet.
-UNCONFIRMED["BARROW"] = [(277172, None), (277174, "Khalith the Dreadspinner"), (277175, "Elder Tangleclaw"),
-                         (277178, "Well of Sorrow"), (277179, "Amethrax")]
-
-RAID_DEC9 = "Unlocks Dec 9, 2026. Boss names are datamined; Blizzard hasn't shown any loot yet."
-CLASSIC_RAID = "Classic raid. Forever hasn't announced it yet (as of Sep 2026), so this is its Classic loot from Wowhead Classic."
+RAID_OPEN = "Open since Dec 9, 2026."
+CLASSIC_RAID = "Classic raid. Forever hasn't opened it, so this is its Classic loot from Wowhead Classic."
 
 FROM_SITES = "Loot from wowtbc.gg, warcraft.wiki.gg and Wowhead. Anything else you loot gets added here."
 AT_LAUNCH = ("Open since launch (Nov 4). Bosses in the order you meet them and their loot from warcraft.wiki.gg "
@@ -84,9 +90,11 @@ NOTES = {
     "ALCAZ": AT_LAUNCH,
     "BMH": AT_LAUNCH,
     "SHAPER": AT_LAUNCH,
-    "BARROW": RAID_DEC9 + " The shards below are datamined and named after its bosses.",
-    "HYJAL": RAID_DEC9,
-    "ONY": "In Forever as a 40-player raid, unlocking Dec 9, 2026. Until its Forever loot is known, this is Onyxia's Classic loot.",
+    "BARROW": RAID_OPEN + " Loot from wowtbc.gg, and each boss's shard from Wowhead. Anything else you loot gets added here.",
+    "HYJAL": RAID_OPEN + " Loot from wowtbc.gg, which lists some drops without their boss yet: those are under"
+             " Boss not confirmed. Anything else you loot gets added here.",
+    "ONY": "In Forever as a 40-player raid, open since Dec 9, 2026. Forever's own loot from wowtbc.gg, plus the"
+           " Classic drops Wowhead's Forever data still credits to Onyxia. Anything else you loot gets added here.",
     "MC": CLASSIC_RAID, "BWL": CLASSIC_RAID, "ZG": CLASSIC_RAID, "AQ20": CLASSIC_RAID, "AQ40": CLASSIC_RAID,
     "NAXX": CLASSIC_RAID,
 }

@@ -5,9 +5,9 @@
     python3 tools/refresh.py --install        also copy the addon into WoW: Forever
 
 Steps
-  1. wowtbc.gg loot tables and dungeon quests (fetched directly), and warcraft.wiki.gg's pages for
-     Forever's own dungeons and raids (wiki.py: their bosses' levels, encounter order and loot;
-     cached in tools/cache/wiki, so delete that folder to read the wiki fresh).
+  1. wowtbc.gg loot tables for the dungeons and raids, and the dungeon quests (fetched directly), and
+     warcraft.wiki.gg's pages for Forever's own dungeons and raids (wiki.py: their bosses' levels,
+     encounter order and loot; cached in tools/cache/wiki, so delete that folder to read the wiki fresh).
   2. Wowhead pages: zone loot and quests, raid boss pages, new items, the quest pages of
      Forever's own quests and the items that start them. Wowhead blocks
      scripted clients, so this step runs in your browser: the script is written to
@@ -39,7 +39,7 @@ from raids import RAIDS
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RAW = os.path.join(HERE, "raw")
-WOWTBC_URL = "https://wowtbc.gg/page-data/warcraftforever/loot-tables/dungeons/{slug}/page-data.json"
+WOWTBC_URL = "https://wowtbc.gg/page-data/warcraftforever/loot-tables/{section}/{slug}/page-data.json"
 WOWHEAD_FILE = os.path.join(RAW, "wowhead.json")
 DOWNLOAD_NAME = "forever-loot-wowhead"
 NEW_ITEM_IDS = (270000, 300000)   # Forever's own items; scanned in blocks for rare and epic loot
@@ -50,26 +50,37 @@ def step(title):
     print(f"\n== {title}", flush=True)
 
 
-def wowtbc_slugs():
-    return [slug for d in DUNGEONS for slug in (d.get("tbc") or {})]
+def wowtbc_pages():
+    """(section, slug, file) for each wowtbc.gg loot table: the dungeons' in raw/wowtbc, the raids' in
+    raw/wowtbc/raids"""
+    pages = [("dungeons", slug, os.path.join(RAW, "wowtbc", f"{slug}.json"))
+             for d in DUNGEONS for slug in (d.get("tbc") or {})]
+    pages += [("raids", slug, os.path.join(RAW, "wowtbc", "raids", f"{slug}.json"))
+              for r in RAIDS for slug in (r.get("tbc") or {})]
+    return pages
+
+
+def fetch_wowtbc_page(section, slug, path):
+    req = urllib.request.Request(WOWTBC_URL.format(section=section, slug=slug),
+                                 headers={"User-Agent": "ForeverLoot-databuilder/1.6"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f)
 
 
 def fetch_wowtbc():
-    os.makedirs(os.path.join(RAW, "wowtbc"), exist_ok=True)
-    for slug in wowtbc_slugs():
-        req = urllib.request.Request(WOWTBC_URL.format(slug=slug), headers={"User-Agent": "ForeverLoot-databuilder/1.6"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        with open(os.path.join(RAW, "wowtbc", f"{slug}.json"), "w") as f:
-            json.dump(data, f)
+    pages = wowtbc_pages()
+    for section, slug, path in pages:
+        fetch_wowtbc_page(section, slug, path)
         time.sleep(0.5)
-    print(f"{len(wowtbc_slugs())} wowtbc.gg pages")
+    print(f"{len(pages)} wowtbc.gg pages")
 
 
 def wowtbc_quest_names():
     names = set()
-    for slug in wowtbc_slugs():
-        path = os.path.join(RAW, "wowtbc", f"{slug}.json")
+    for _, _, path in wowtbc_pages():
         if not os.path.exists(path):
             continue
         with open(path) as f:
