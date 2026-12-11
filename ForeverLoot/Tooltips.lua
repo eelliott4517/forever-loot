@@ -3,18 +3,22 @@ local C = ns.COLORS
 
 -- Where an item comes from, on every item tooltip in the game: bags, chat links, the
 -- auction house, loot windows. Which bosses drop it, which quest gives it, which
--- profession makes it. /fl tooltip turns it off. The addon's own item rows are skipped:
+-- profession makes it, which PvP vendor sells it. /fl tooltip turns it off. The addon's own item rows are skipped:
 -- they already say where their item comes from.
 
 local MAX_LINES = 4
-local KIND_ORDER = { boss = 1, quest = 2, trash = 3, unconfirmed = 4, craft = 5 }
+local KIND_ORDER = { boss = 1, quest = 2, trash = 3, unconfirmed = 4, craft = 5, pvp = 6 }
 
 local function Pct(p)
 	return (("%.1f"):format(p):gsub("%.0$", "")) .. "%"
 end
 
 -- { left, right } for one source
-local function Describe(s)
+local function Describe(s, itemID)
+	if s.kind == "pvp" then
+		local _, _, left, right = ns.PvPDescribe(s, itemID)
+		return left, right
+	end
 	local d = s.instance
 	local where = d and (d.name .. (s.boss and s.boss.wing and (": " .. s.boss.wing) or "")) or ""
 	if s.kind == "boss" then
@@ -38,7 +42,9 @@ function ns.TooltipLines(itemID)
 	-- Quests for the other faction, or another race or class, aren't a source for you, as on the Dungeons tab
 	local sorted = {}
 	for _, s in ipairs(sources) do
-		if not (s.kind == "quest" and not ns.QuestOpenToMe(s.quest)) then sorted[#sorted + 1] = s end
+		if not (s.kind == "quest" and not ns.QuestOpenToMe(s.quest)) and not (s.kind == "pvp" and not ns.PvPForMe(s.section)) then
+			sorted[#sorted + 1] = s
+		end
 	end
 	if #sorted == 0 then return nil end
 	table.sort(sorted, function(a, b)
@@ -49,7 +55,7 @@ function ns.TooltipLines(itemID)
 	end)
 	local lines, seen = {}, {}
 	for _, s in ipairs(sorted) do
-		local left, right = Describe(s)
+		local left, right = Describe(s, itemID)
 		local key = left .. "\0" .. right
 		if not seen[key] then
 			seen[key] = true

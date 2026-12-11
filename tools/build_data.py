@@ -46,6 +46,7 @@ from dungeons import DUNGEONS
 from raids import RAIDS
 from forever_additions import ADDITIONS, LEFTOVER_QUESTS, NOTES, UNCONFIRMED
 import item_info
+import pvp as pvp_gear
 import quest_chains
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -734,6 +735,15 @@ def main():
         if i in meta and i not in sources:
             sources[i] = {WH}
 
+    # PvP gear from Forever's honor, rank and battleground reputation vendors (pvp.py): bundled like
+    # the loot, and its sets (Premier, the Arathi Basin sets) belong on the Sets tab too
+    pvp = pvp_gear.PvP()
+    pvp_ids = pvp.item_ids()
+    resolve(build, pvp_ids - set(meta), meta, report)
+    for i in pvp_ids:
+        if i in meta and i not in sources:
+            sources[i] = {WH}
+
     # Item sets with a piece in the loot, the quest rewards or the recipes, with every piece.
     # A set's tooltip lists its pieces; other items can belong to it too (Forever's crafted
     # versions of its tier pieces), so members are gathered from every item that names the set.
@@ -924,6 +934,13 @@ def main():
                  + f"pieces = {id_list(ids)}, bonuses = {{ {bonuses} }} }},")
     L.append("}")
     L.append("")
+
+    pvp_entries = pvp.plan(meta, report)
+    places = quest_chains.fetch_places([("npc", n) for n in pvp_gear.VENDORS])
+    area, _ = quest_chains.zone_maps()
+    used.update(pvp_gear.emit(pvp, pvp_entries, meta, places, area, L))
+    n_pvp = sum(len(s["items"]) for e in pvp_entries for s in e["sections"])
+    print(f"pvp: {len(pvp_entries)} entries, {n_pvp} rows", file=sys.stderr)
 
     used.update(i for i in crafted if i in meta and i not in crafted_bundled)
     L.append("-- [itemID] = { name, quality, type, flag, sources, icon, tooltip lines, classes (Wowhead class ids) }")

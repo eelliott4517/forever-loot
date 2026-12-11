@@ -34,6 +34,11 @@ Scenarios (all by default), each for an Alliance Human Rogue at level 20 who has
                    drop rate there, and an alt and two people in the group who want it
   wishlist-alt     the Wishlist tab on an alt's wishlist (a level 60 mage's), every section open
   raids-barrow     the Raids tab on The Barrow Deeps for a level 60 rogue instead, its first boss open
+  pvp-premier      the PvP tab's Premier gear for a level 60 rogue instead, the rogue's set open, the
+                   mouse over its first piece
+  pvp-rep          the PvP tab on Warsong Gulch for a level 60 rogue Honored with the Silverwing
+                   Sentinels, Honored and Revered open
+  pvp-ranks        the PvP tab's rank rewards for a level 60 rank 9 rogue, ranks 8 to 10 open
 
 Each is written to tools/preview/preview-<scenario>.png: the 880 x 620 window with its shadow
 (and the tooltip), at --scale pixels per UI unit (2 by default; 1 is the game at UI scale 1). Each run
@@ -56,7 +61,7 @@ import art  # noqa: E402
 TOOLS = os.path.dirname(HERE)
 SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dungeons-bosses", "search", "professions", "sets",
              "dungeons-item", "raids", "professions-item", "sets-item", "wishlist", "quests-class", "dungeons-new", "dungeons-bfd",
-             "raids-spec", "wishlist-alt", "raids-barrow"]
+             "raids-spec", "wishlist-alt", "raids-barrow", "pvp-premier", "pvp-rep", "pvp-ranks"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -247,7 +252,9 @@ MOCK.Measure = function(font, text, width, spacing) return MEASURE(font, text, w
 MOCK.side, MOCK.classFile, MOCK.raceID, MOCK.level = "Alliance", "ROGUE", 1, 20
 if SCENARIO == "quests-class" then MOCK.classFile, MOCK.level = "PALADIN", 58 end
 if SCENARIO == "raids-spec" then MOCK.classFile, MOCK.level = "PALADIN", 60 end
-if SCENARIO == "raids-barrow" then MOCK.level = 60 end
+if SCENARIO == "raids-barrow" or SCENARIO:match("^pvp") then MOCK.level = 60 end
+if SCENARIO == "pvp-rep" then MOCK.rep[890] = 10500 end
+if SCENARIO == "pvp-ranks" then MOCK.pvpRank = 9 end
 if SCENARIO == "dungeons-new" then MOCK.level = 38 end
 for id, name in pairs(MAPS) do MOCK.mapNames[id] = name end
 MOCK.done[65], MOCK.done[132], MOCK.done[135] = true, true, true
@@ -355,6 +362,18 @@ elseif SCENARIO == "raids-spec" then
 	ns.Group.members.Torvik = { class = "WARRIOR", items = { [target] = true }, time = time() }
 	OpenFirstBoss(MC)
 	HoverRow("item", function(r) return r.itemID == target end)
+elseif SCENARIO:match("^pvp") then
+	OpenTab("pvp")
+	local key = ({ ["pvp-premier"] = "PREMIER", ["pvp-rep"] = "WSG", ["pvp-ranks"] = "RANKS" })[SCENARIO]
+	for _, e in ipairs(ns.PvP) do if e.key == key then UI:Select(e) end end
+	for _, id in ipairs(UI.sectionIds) do
+		if (SCENARIO == "pvp-premier" and id:find("Vestments", 1, true)) or (SCENARIO == "pvp-rep" and (id:find(":Honored$") or id:find(":Revered$")))
+			or (SCENARIO == "pvp-ranks" and (id:find(":Rank 8:") or id:find(":Rank 9:") or id:find(":Rank 10:"))) then
+			UI.sections[id] = true
+		end
+	end
+	UI:Refresh()
+	if SCENARIO == "pvp-premier" then HoverRow("item", function() return true end) end
 elseif SCENARIO == "raids-barrow" then
 	OpenTab("raids")
 	UI:Select(ns.DungeonByKey.BARROW)

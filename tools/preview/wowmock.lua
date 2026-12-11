@@ -629,6 +629,16 @@ local CLASSES = { WARRIOR = { "Warrior", 1 }, PALADIN = { "Paladin", 2 }, HUNTER
 local RACES = { [1] = { "Human", "Human" }, [2] = { "Orc", "Orc" }, [3] = { "Dwarf", "Dwarf" }, [4] = { "Night Elf", "NightElf" },
 	[5] = { "Undead", "Scourge" }, [6] = { "Tauren", "Tauren" }, [7] = { "Gnome", "Gnome" }, [8] = { "Troll", "Troll" } }
 function UnitFactionGroup(u) assert(u == "player", "UnitFactionGroup(" .. tostring(u) .. ")"); return MOCK.side, MOCK.side end
+-- Honor rank (MOCK.pvpRank 1 to 14; the game counts from 5) and reputation (MOCK.rep[factionID], 0 is
+-- the start of Neutral)
+MOCK.pvpRank, MOCK.rep = 0, {}
+function UnitPVPRank(u) return MOCK.pvpRank > 0 and (MOCK.pvpRank + 4) or 0 end
+C_Reputation = { GetFactionDataByID = function(id)
+	local rep = MOCK.rep[id]
+	if rep == nil then return nil end
+	local reaction = (rep >= 42000 and 8) or (rep >= 21000 and 7) or (rep >= 9000 and 6) or (rep >= 3000 and 5) or 4
+	return { factionID = id, reaction = reaction, currentStanding = rep }
+end }
 function UnitClass(u)
 	assert(u == "player", "UnitClass(" .. tostring(u) .. ")")
 	local c = CLASSES[MOCK.classFile]

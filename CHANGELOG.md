@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.15.0
+
+- **A PvP tab.** Forever's PvP gear for your side, with what each piece costs:
+  - **Premier gear**: the blue Premier sets for every class and role, for Honor and Marks of Honor (9,000 Honor and 15 Alterac Valley marks for a helm, for example), no rank needed.
+  - **Premier epic upgrades**: each epic piece with the blue piece and the Premier Emboldened Seal that make it, and the rank the Seal needs (8 to 13).
+  - **Rank rewards**: what each honor rank lets you buy, from the rank 1 tabard to the rank 14 weapons, with the ranks you've reached marked.
+  - **Battleground reputations**: Warsong Gulch, Arathi Basin, Darkspear Islands and Alterac Valley, each quartermaster's rewards by the standing they need, from Friendly to Exalted. Your standing is in the list and on the page, and rewards sold for each level bracket say their level.
+  - Each vendor has a map pin button. `/fl pvp` opens the tab, and its search, My class and Hide Classic work as on the other tabs.
+- The Premier sets and the Arathi Basin sets are on the Sets tab, with each piece's price. PvP items can go on your wishlist, which files them under their vendor.
+- Item tooltips everywhere say which of your side's PvP vendors sells an item, and for what: the price, the rank or the standing.
+
 ## 1.14.0
 
 - **My class knows your level and spec.** It keeps the armor you'd wear by an item's level: a level 60 Warrior sees plate and no mail, a level 25 one sees mail for now and the plate it gets at 40 (Hunters and Shamans the same with leather and mail). Pick your spec in the new dropdown beside it and it also hides gear whose stats only other specs want: Strength plate for a Holy paladin, +healing robes for a Shadow priest. Gear with no stats, or only Stamina, armor and resistances, always shows.

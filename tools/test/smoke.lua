@@ -109,10 +109,10 @@ check(total > 800, "raid loot entries (" .. total .. ")")
 local UI, K, C = ns.UI, ns.UIKit, ns.COLORS
 UI:Toggle()
 check(UI.frame:IsShown(), "window opens")
-check(table.concat(UI.modeOrder, ",") == "dungeons,raids,quests,sets,professions,wishlist", "tabs: " .. table.concat(UI.modeOrder, ","))
+check(table.concat(UI.modeOrder, ",") == "dungeons,raids,quests,sets,pvp,professions,wishlist", "tabs: " .. table.concat(UI.modeOrder, ","))
 local tabLabels = {}
 for _, t in ipairs(UI.tabs) do tabLabels[#tabLabels + 1] = t.tooltipText end
-check(table.concat(tabLabels, ",") == "Dungeons,Raids,Quests,Sets,Professions,Wishlist", "tab names " .. table.concat(tabLabels, ","))
+check(table.concat(tabLabels, ",") == "Dungeons,Raids,Quests,Sets,PvP,Professions,Wishlist", "tab names " .. table.concat(tabLabels, ","))
 for _, t in ipairs(UI.tabs) do
 	check(t.label.text == t.tooltipText, "tab " .. t.key .. " shows its name")
 	check(t.selected == (t.key == UI.mode) and t.open[1]:IsShown() == t.selected and t.closed[1]:IsShown() ~= t.selected,
@@ -467,6 +467,32 @@ check((UI.searchTotal or 0) >= 8, "set search finds the Valor pieces by set name
 UI:ClearSearch()
 SlashCmdList.FOREVERLOOT("sets")
 check(UI.mode == "sets", "/fl sets")
+
+-- PvP: Premier gear, its upgrades, rank rewards and the battleground quartermasters
+SlashCmdList.FOREVERLOOT("pvp")
+check(UI.mode == "pvp" and #ShownRows() == #ns.PvP and ShownRows()[1].style == "icon", "/fl pvp, a list with icons")
+for _, e in ipairs(ns.PvP) do
+	for _, s in ipairs(e.sections) do
+		check(s.side == 1 or s.side == 2, "a PvP section has a side: " .. e.name .. " " .. s.name)
+		for _, id in ipairs(s.items) do check(ns.Items[id] ~= nil, "PvP item bundled " .. id .. " (" .. e.name .. ")") end
+	end
+end
+for _, faction in ipairs({ "Alliance", "Horde" }) do
+	MOCK.faction = faction
+	for _, e in ipairs(ns.PvP) do
+		UI:Select(e)
+		OpenAll()
+		local other = 0
+		for _, w in ipairs(Entries("item")) do
+			local fromOther = w.data.from:find(faction == "Alliance" and "Lady Palanseer" or "Captain Dirgehammer", 1, true)
+			if fromOther then other = other + 1 end
+		end
+		check(#Entries("item") > 0 and other == 0, faction .. " sees its own " .. e.name .. " (" .. #Entries("item") .. " items)")
+	end
+end
+MOCK.faction = "Alliance"
+local hood = ns.TooltipLines(272457) -- Premier Magus Hood: Horde only
+check(hood == nil, "an Alliance tooltip on a Horde Premier piece adds nothing")
 
 -- "Drops from" lines on the game's item tooltips
 local barb = 5191 -- Cruel Barb, Edwin VanCleef

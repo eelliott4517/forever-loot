@@ -92,9 +92,9 @@ local function BuildIndexes()
 	end
 end
 
--- Everywhere an item comes from: boss drops, trash, datamined drops, quest rewards and
--- crafts. Each source is { kind = "boss" | "trash" | "unconfirmed" | "quest" | "craft",
--- instance, boss, pct, quest, profession, recipe }. Built the first time it's asked for.
+-- Everywhere an item comes from: boss drops, trash, datamined drops, quest rewards, crafts and
+-- PvP vendors. Each source is { kind = "boss" | "trash" | "unconfirmed" | "quest" | "craft" | "pvp",
+-- instance, boss, pct, quest, profession, recipe, entry, section }. Built the first time it's asked for.
 local sourcesByItem
 local NO_SOURCES = {}
 
@@ -125,6 +125,11 @@ local function BuildSources()
 	for _, p in ipairs(ns.Professions or {}) do
 		for _, rec in ipairs(p.recipes) do
 			if rec.item then Add(rec.item, { kind = "craft", profession = p, recipe = rec }) end
+		end
+	end
+	for _, e in ipairs(ns.PvP or {}) do
+		for _, s in ipairs(e.sections) do
+			for _, itemID in ipairs(s.items) do Add(itemID, { kind = "pvp", entry = e, section = s }) end
 		end
 	end
 end
@@ -215,6 +220,148 @@ end
 function ns.Reputation(factionID)
 	local d = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(factionID)
 	return d and Plain(d.currentStanding)
+end
+
+----------------------------------------------------------------------
+-- PvP gear (Data.lua's ns.PvP): who sells it and for what
+----------------------------------------------------------------------
+-- ns.PvP sides: 1 Alliance, 2 Horde
+ns.PVP_SIDES = { [1] = "Alliance", [2] = "Horde" }
+ns.STANDINGS = { [4] = "Neutral", [5] = "Friendly", [6] = "Honored", [7] = "Revered", [8] = "Exalted" }
+local RANK_TITLES = {
+	{ "Private", "Corporal", "Sergeant", "Master Sergeant", "Sergeant Major", "Knight", "Knight-Lieutenant",
+		"Knight-Captain", "Knight-Champion", "Lieutenant Commander", "Commander", "Marshal", "Field Marshal", "Grand Marshal" },
+	{ "Scout", "Grunt", "Sergeant", "Senior Sergeant", "First Sergeant", "Stone Guard", "Blood Guard", "Legionnaire",
+		"Centurion", "Champion", "Lieutenant General", "General", "Warlord", "High Warlord" },
+}
+
+-- Your side: 1 Alliance, 2 Horde, nil when the game doesn't say
+function ns.MySide()
+	local faction = UnitFactionGroup and Plain(UnitFactionGroup("player"))
+	return (faction == "Alliance" and 1) or (faction == "Horde" and 2) or nil
+end
+
+-- A vendor section your side can buy from (both sides' count when the game doesn't say)
+function ns.PvPForMe(section)
+	local side = ns.MySide()
+	return side == nil or section.side == side
+end
+
+-- "Rank 13 (Field Marshal)" on your side, or the side given
+function ns.RankText(rank, side)
+	local titles = RANK_TITLES[side or ns.MySide() or 1]
+	return "Rank " .. rank .. (titles[rank] and (" (" .. titles[rank] .. ")") or "")
+end
+
+-- Your honor rank (1 to 14), 0 with none, nil when the game doesn't say
+function ns.MyRank()
+	local id = UnitPVPRank and Plain(UnitPVPRank("player"))
+	if type(id) ~= "number" then return nil end
+	return id >= 5 and (id - 4) or 0
+end
+
+-- Your standing with a faction (5 Friendly .. 8 Exalted), or nil if you've never met it
+function ns.Standing(factionID)
+	local d = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(factionID)
+	return d and Plain(d.reaction)
+end
+
+local function Money(copper)
+	local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+	local parts = {}
+	if g > 0 then parts[#parts + 1] = g .. "g" end
+	if s > 0 then parts[#parts + 1] = s .. "s" end
+	if c > 0 and g == 0 then parts[#parts + 1] = c .. "c" end
+	return table.concat(parts, " ")
+end
+
+local function Thousands(n)
+	local s = tostring(n)
+	while true do
+		local k
+		s, k = s:gsub("^(%d+)(%d%d%d)", "%1,%2")
+		if k == 0 then return s end
+	end
+end
+
+ns.Thousands = Thousands
+
+-- A Mark of Honor's battleground: its PvP entry (key "AV", name "Alterac Valley")
+local function MarkEntry(markID)
+	for _, e in ipairs(ns.PvP or {}) do
+		if e.mark == markID then return e end
+	end
+end
+
+-- What an item costs: short ("9,000 Honor · 15 AV") and long ("9,000 Honor and 15 Alterac Valley
+-- Marks of Honor"), the rank it needs (0 for none) and the Honor. nil when it isn't sold for anything known.
+function ns.PvPPrice(itemID)
+	local c = ns.PvPCost and ns.PvPCost[itemID]
+	if not c then return nil end
+	local copper, honor, mark, marks, rank = c[1] or 0, c[2] or 0, c[3] or 0, c[4] or 0, c[5] or 0
+	local short, long = {}, {}
+	if honor > 0 then
+		short[#short + 1] = Thousands(honor) .. " Honor"
+		long[#long + 1] = Thousands(honor) .. " Honor"
+	end
+	if marks > 0 then
+		local e = MarkEntry(mark)
+		short[#short + 1] = marks .. " " .. (e and e.key or "marks")
+		long[#long + 1] = marks .. " " .. (e and (e.name .. " ") or "") .. "Marks of Honor"
+	end
+	if copper > 0 then
+		short[#short + 1] = Money(copper)
+		long[#long + 1] = Money(copper)
+	end
+	return table.concat(short, " · "), table.concat(long, " and "), rank, honor
+end
+
+-- "Captain Dirgehammer (Stormwind City)"
+function ns.VendorText(npcID)
+	local v = ns.PvPVendors and ns.PvPVendors[npcID]
+	if not v then return nil end
+	local zone = v[3] and ns.MapName(v[3])
+	return zone and (v[1] .. " (" .. zone .. ")") or v[1]
+end
+
+-- A vendor as a quest giver, for the map pin: { "npc", name, uiMapID, x, y }
+function ns.VendorGiver(npcID)
+	local v = ns.PvPVendors and ns.PvPVendors[npcID]
+	if not v then return nil end
+	return { "npc", v[1], v[3], v[4], v[5] }
+end
+
+-- One PvP source of an item: a short label for an item row ("Honored · WSG"), a sentence for its
+-- tooltip, and a left and right line for item tooltips
+function ns.PvPDescribe(s, itemID)
+	local e, sec = s.entry, s.section
+	local short, long, rank, honor = ns.PvPPrice(itemID)
+	if e.kind == "rep" then
+		local standing = ns.STANDINGS[sec.standing] or ""
+		local faction = e.factions[sec.side] and e.factions[sec.side][2] or e.name
+		local vendor = ns.VendorText(sec.vendor) or "the quartermaster"
+		return standing .. " · " .. e.key,
+			"Sold by " .. vendor .. " at " .. standing .. " with " .. faction .. (long and long ~= "" and (" for " .. long) or "") .. ".",
+			"PvP: " .. faction, standing
+	elseif e.kind == "upgrade" then
+		local up = ns.PvPUpgrade and ns.PvPUpgrade[itemID]
+		local blue, seal = up and up[1], up and up[2]
+		local _, sealLong, sealRank = ns.PvPPrice(seal or 0)
+		local sealName = seal and ns.Items[seal] and ns.Items[seal][1] or "a Premier Emboldened Seal"
+		local blueName = blue and ns.Items[blue] and ns.Items[blue][1] or "its blue piece"
+		local r = sealRank and sealRank > 0 and sealRank or nil
+		return (r and ("Rank " .. r .. " upgrade") or "Seal upgrade"),
+			"Made from " .. blueName .. " and a " .. sealName .. (sealLong and (" (" .. sealLong .. ")") or "") ..
+			(r and (", which needs " .. ns.RankText(r, sec.side)) or "") .. ", from " .. (ns.VendorText(sec.vendor) or "the honor vendor") .. ".",
+			"PvP: Premier Seal upgrade", r and ("Rank " .. r) or ""
+	end
+	local vendor = sec.vendor or (sec.vendors and sec.vendors[1])
+	local vendorText = ns.VendorText(vendor) or "the honor vendor"
+	local needs = rank and rank > 0 and (" Needs " .. ns.RankText(rank, sec.side) .. ".") or ""
+	local label = short or ""
+	if rank and rank > 0 then label = "Rank " .. rank .. (honor and honor > 0 and (" · " .. Thousands(honor) .. " Honor") or "") end
+	return label, "Sold by " .. vendorText .. (long and long ~= "" and (" for " .. long) or "") .. "." .. needs,
+		"PvP: " .. ((ns.PvPVendors[vendor] or {})[1] or "honor vendor"), short or ""
 end
 
 -- Your rank in a skill line (Blacksmithing is 164), or 0
@@ -654,7 +801,7 @@ function ns:PrintHelp()
 	local C = ns.COLORS
 	self:Print("commands")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl") .. "  open or close the loot window")
-	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl dungeons") .. ", " .. ns.Colorize(C.white, "/fl raids") .. ", " .. ns.Colorize(C.white, "/fl quests") .. ", " .. ns.Colorize(C.white, "/fl sets") .. ", " .. ns.Colorize(C.white, "/fl professions") .. " or " .. ns.Colorize(C.white, "/fl wishlist") .. "  open that tab")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl dungeons") .. ", " .. ns.Colorize(C.white, "/fl raids") .. ", " .. ns.Colorize(C.white, "/fl quests") .. ", " .. ns.Colorize(C.white, "/fl sets") .. ", " .. ns.Colorize(C.white, "/fl pvp") .. ", " .. ns.Colorize(C.white, "/fl professions") .. " or " .. ns.Colorize(C.white, "/fl wishlist") .. "  open that tab")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl gloves") .. "  search the open tab for an item, slot, type, stat or material")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl tooltip") .. "  turn the \"drops from\" lines on item tooltips on or off")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl minimap") .. "  show or hide the minimap button")
@@ -705,6 +852,8 @@ SlashCmdList.FOREVERLOOT = function(msg)
 		ns.UI:ShowMode("raids")
 	elseif msg == "sets" or msg == "set" then
 		ns.UI:ShowMode("sets")
+	elseif msg == "pvp" or msg == "honor" then
+		ns.UI:ShowMode("pvp")
 	elseif msg == "quests" or msg == "quest" then
 		ns.UI:ShowMode("quests")
 	elseif msg == "tooltip" or msg == "tooltips" then

@@ -86,7 +86,11 @@ local function Pct(p)
 end
 
 -- One source as a sentence, and as a short name for the row
-local function Describe(s)
+local function Describe(s, itemID)
+	if s.kind == "pvp" then
+		local short, sentence = ns.PvPDescribe(s, itemID)
+		return short, sentence
+	end
 	local d = s.instance
 	local where = d and (d.name .. (s.boss and s.boss.wing and (" (" .. s.boss.wing .. ")") or "")) or ""
 	if s.kind == "boss" then
@@ -102,22 +106,24 @@ local function Describe(s)
 	return s.profession.name, "Made by " .. s.profession.name .. skill .. "."
 end
 
-local KIND_ORDER = { boss = 1, quest = 2, trash = 3, unconfirmed = 4, craft = 5 }
+local KIND_ORDER = { boss = 1, quest = 2, trash = 3, unconfirmed = 4, craft = 5, pvp = 6 }
 
 -- Where a piece comes from: the best source's short name, and every source for its tooltip
 local function PieceSource(itemID)
 	local sources = {}
 	for _, s in ipairs(ns.SourcesOf(itemID)) do
-		if not (s.kind == "quest" and not ns.QuestOpenToMe(s.quest)) then sources[#sources + 1] = s end
+		if not (s.kind == "quest" and not ns.QuestOpenToMe(s.quest)) and not (s.kind == "pvp" and not ns.PvPForMe(s.section)) then
+			sources[#sources + 1] = s
+		end
 	end
-	if #sources == 0 then return "No known source", "No dungeon, raid, quest or recipe here lists this piece." end
+	if #sources == 0 then return "No known source", "No dungeon, raid, quest, recipe or vendor here lists this piece." end
 	table.sort(sources, function(a, b)
 		if a.kind ~= b.kind then return KIND_ORDER[a.kind] < KIND_ORDER[b.kind] end
 		return (a.pct or 0) > (b.pct or 0)
 	end)
 	local first, sentences, seen = nil, {}, {}
 	for _, s in ipairs(sources) do
-		local short, sentence = Describe(s)
+		local short, sentence = Describe(s, itemID)
 		first = first or short
 		if not seen[sentence] then
 			seen[sentence] = true

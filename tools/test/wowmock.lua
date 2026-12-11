@@ -450,11 +450,23 @@ end }
 C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) assert(type(on) == "boolean"); MOCK.superTracked = on end }
 SOUNDKIT.UI_MAP_WAYPOINT_CLICK_TO_PLACE = 167092
 MOCK.rep = {}
+-- The standing that much reputation reaches: 4 Neutral .. 8 Exalted
+local function Reaction(rep)
+	if rep >= 42000 then return 8 elseif rep >= 21000 then return 7 elseif rep >= 9000 then return 6
+	elseif rep >= 3000 then return 5 elseif rep >= 0 then return 4 end
+	return 3
+end
+-- Your honor rank: MOCK.pvpRank (1 to 14), none by default. The game counts from 5.
+MOCK.pvpRank = 0
+function UnitPVPRank(unit)
+	assert(unit == "player", "UnitPVPRank(" .. tostring(unit) .. ")")
+	return MOCK.pvpRank > 0 and (MOCK.pvpRank + 4) or 0
+end
 C_Reputation = { GetFactionDataByID = function(id)
 	assert(type(id) == "number", "GetFactionDataByID needs a faction id")
 	local rep = MOCK.rep[id]
 	if rep == nil then return nil end
-	return { factionID = id, name = "Faction " .. id, reaction = 4, currentStanding = rep, isHeader = false }
+	return { factionID = id, name = "Faction " .. id, reaction = Reaction(rep), currentStanding = rep, isHeader = false }
 end }
 ChatFrameUtil = { InsertLink = function(link) return false end }
 function GetLootRollItemLink(rollID) return nil end

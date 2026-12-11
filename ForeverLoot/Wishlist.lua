@@ -23,7 +23,7 @@ local function BossSource(d, boss)
 end
 
 -- Every wanted item, grouped by where to get it: dungeons in level order, then raids,
--- then the professions that make it, then anything none of them lists. An item that drops and can be
+-- then the professions that make it, then the PvP vendors, then anything none of them lists. An item that drops and can be
 -- made shows up in both. `filter` is a search, or nil for the whole list.
 local function Gather(filter)
 	local wanted = ns.Wishlist.Items()
@@ -111,6 +111,25 @@ local function Gather(filter)
 		Group(p, rows)
 	end
 
+	-- PvP vendors, as the PvP tab lists them: your side's
+	for _, e in ipairs(ns.PvP or {}) do
+		local rows, here = {}, {}
+		for _, sec in ipairs(e.sections) do
+			if ns.PvPForMe(sec) then
+				for _, itemID in ipairs(sec.items) do
+					if wanted[itemID] and not here[itemID] then
+						placed[itemID], here[itemID] = true, true
+						if Keep(itemID) then
+							local source, from = ns.PvPDescribe({ entry = e, section = sec }, itemID)
+							rows[#rows + 1] = { itemID = itemID, source = source, from = from, owned = ns.Wishlist.IsOwned(itemID) }
+						end
+					end
+				end
+			end
+		end
+		Group(e, rows)
+	end
+
 	local rest = {}
 	for itemID in pairs(wanted) do
 		if not placed[itemID] and Keep(itemID) then
@@ -128,7 +147,7 @@ local function AddGroup(ui, g)
 	if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
 	local right = Count(#g.rows, "item")
 	if e.minLevel then right = K.LevelText(e) .. "   ·   " .. right end
-	local kind = e.minLevel and "d:" or (e.recipes and "p:" or "")
+	local kind = (e.minLevel and "d:") or (e.recipes and "p:") or (e.sections and "v:") or ""
 	local id = (ui:IsSearching() and "s:w:" or "w:") .. kind .. e.key
 	if ui:AddSection(id, e.name, right) then return end
 	for _, row in ipairs(g.rows) do
@@ -203,6 +222,8 @@ local function SourceOf(itemID)
 	if not best then return nil, nil end
 	if best.kind == "quest" then
 		return "Quest reward", "Reward from the quest " .. best.quest.name .. " in " .. best.instance.name .. "."
+	elseif best.kind == "pvp" then
+		return ns.PvPDescribe(best, itemID)
 	elseif best.kind == "craft" then
 		return best.profession.name, "Made with " .. best.profession.name .. "."
 	end

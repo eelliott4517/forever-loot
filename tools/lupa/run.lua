@@ -41,7 +41,7 @@ MOCK.Fire("ADDON_LOADED", "ForeverLoot")
 MOCK.Fire("PLAYER_LOGIN")
 local UI = ns.UI
 check(ns.db and ns.minimapButton, "boots and makes the minimap button")
-check(table.concat(UI.modeOrder, ",") == "dungeons,raids,quests,sets,professions,wishlist", "all six tabs registered in order", table.concat(UI.modeOrder, ","))
+check(table.concat(UI.modeOrder, ",") == "dungeons,raids,quests,sets,pvp,professions,wishlist", "all seven tabs registered in order", table.concat(UI.modeOrder, ","))
 local function tab(key)
 	for _, t in ipairs(UI.tabs or {}) do if t.key == key then return t end end
 end
@@ -481,7 +481,7 @@ wipe(UI.sections)   -- back to everything collapsed
 
 ---------------------------------------------------------------- wishlist
 local function chatHas(text) return (MOCK.chat[#MOCK.chat] or ""):find(text, 1, true) ~= nil end
-check(#UI.tabs == 6 and tab("wishlist").tooltipText == "Wishlist", "there's a Wishlist tab")
+check(#UI.tabs == 7 and tab("wishlist").tooltipText == "Wishlist", "there's a Wishlist tab")
 
 -- Right-click a dungeon drop
 tab("dungeons"):Click()
@@ -2456,6 +2456,145 @@ MOCK.groupSize = nil
 ns.db.chars["Altmage-MockRealm"] = nil
 wipe(ns.char.wishlist)
 ns.Wishlist.Mirror()
+end)()
+
+---------------------------------------------------------------- 1.15.0: PvP
+;(function()
+wipeFilters()
+wipe(UI.sections)
+local level, faction = MOCK.level, MOCK.faction
+MOCK.level, MOCK.faction, MOCK.classFile = 25, "Alliance", "ROGUE"
+ns.db.lastPvP, UI.selected.pvp = nil, nil
+SlashCmdList.FOREVERLOOT("pvp")
+check(UI.mode == "pvp" and #listRows() == 7 and #ns.PvP == 7, "/fl pvp lists Premier gear, upgrades, rank rewards and four battlegrounds", #listRows())
+check(UI.current and UI.current.key == "AB", "at 25 it opens on the newest battleground you can join", UI.current and UI.current.key)
+check(listRows()[1].art:GetTexture() ~= nil, "the list has icons")
+
+-- the data: every item bundled and priced, every epic piece made from a blue piece and a Seal
+local missing, unpriced, bad = {}, {}, {}
+for _, e in ipairs(ns.PvP) do
+	for _, s in ipairs(e.sections) do
+		for _, id in ipairs(s.items) do
+			if not ns.Items[id] then missing[#missing + 1] = id end
+			if e.kind ~= "upgrade" and not ns.PvPPrice(id) then unpriced[#unpriced + 1] = id end
+			local up = e.kind == "upgrade" and ns.PvPUpgrade[id]
+			if e.kind == "upgrade" and not (up and ns.Items[up[1]] and ns.Items[up[1]][2] == 3 and ns.Items[up[2]]
+				and ns.Items[up[2]][1]:find("Seal", 1, true)) then bad[#bad + 1] = id end
+		end
+	end
+end
+check(#missing == 0, "every PvP item is in the item table", table.concat(missing, ","))
+check(#unpriced == 0, "every PvP item you buy has a price", table.concat(unpriced, ","))
+check(#bad == 0, "every epic Premier piece names its blue piece and Seal", table.concat(bad, ","))
+check(ns.PvPPrice(272457) == "9,000 Honor · 15 AV", "Premier heads cost Honor and Alterac Valley marks", ns.PvPPrice(272457))
+
+-- Premier gear: your side's sets, yours in gold, each piece's price on its row
+UI:Select(ns.PvP[1])
+openAll()
+local titles, horde = {}, 0
+for _, w in ipairs(entries("wing")) do
+	local t = w.data.text
+	titles[#titles + 1] = t
+	if t:find("Champion's", 1, true) then horde = horde + 1 end
+end
+check(#titles == 15 and horde == 0, "an Alliance player sees the 15 Alliance sets", #titles .. " sets, " .. horde .. " Horde")
+local rogue
+for _, w in ipairs(entries("wing")) do if w.data.right:find("Rogue", 1, true) then rogue = w.data.text end end
+check(rogue == "Lieutenant Commander's Vestments", "each set says its class", rogue)
+local first = entries("item")[1]
+check(first and first.data.source:find("Honor", 1, true) and first.data.from:find("Captain Dirgehammer", 1, true),
+	"rows say the price, tooltips who sells it", first and (first.data.source .. " / " .. first.data.from))
+check(#entries("qline") == 1 and entries("qline")[1].data.giver[3] ~= nil, "the quartermaster's line has a map pin")
+ns.char.filters.myClass = true
+UI:Refresh()
+openAll()
+check(#entries("wing") == 1 and #entries("note") == 1, "My class keeps the rogue's set and says how many it hid", #entries("wing"))
+wipeFilters()
+
+-- the epic upgrades say the Seal and its rank
+MOCK.faction = "Horde"
+UI:Select(ns.PvP[2])
+openAll()
+local cowl
+for _, e in ipairs(entries("item")) do if e.data.itemID == 272498 then cowl = e.data end end
+check(cowl and cowl.source == "Seal · 2,650 Honor" and cowl.from:find("Premier Magus Hood", 1, true)
+	and cowl.from:find("Rank 13 (Warlord)", 1, true), "the Warlord's cowl is the hood plus a rank 13 Seal", cowl and cowl.from)
+
+-- rank rewards: the ranks you hold say reached
+MOCK.faction, MOCK.pvpRank = "Alliance", 8
+UI:Select(ns.PvP[3])
+local reached, notYet
+for _, w in ipairs(entries("wing")) do
+	if w.data.text:find("^Rank 8:") then reached = w.data.right end
+	if w.data.text:find("^Rank 9:") then notYet = w.data.right end
+end
+check(reached and reached:find("reached", 1, true) and notYet and not notYet:find("reached", 1, true), "rank 8 reached, rank 9 not", tostring(reached) .. " / " .. tostring(notYet))
+check(UI.header.meta:GetText():find("Rank 8 (Knight-Captain)", 1, true), "the header says your rank", UI.header.meta:GetText())
+MOCK.pvpRank = 0
+
+-- a battleground: your standing in the list and header, its standings as sections
+MOCK.rep[890] = 10000
+UI:BuildList()
+local wsg
+for _, r in ipairs(listRows()) do if r.entry and r.entry.key == "WSG" then wsg = r end end
+check(wsg and wsg.levels:GetText() == "Honored", "Warsong Gulch's row says you're Honored", wsg and wsg.levels:GetText())
+UI:Select(wsg.entry)
+check(UI.header.meta:GetText():find("Silverwing Sentinels: Honored", 1, true) and not UI.header.meta:GetText():find("Outriders", 1, true),
+	"its header says your standing with your side's faction", UI.header.meta:GetText())
+local standings = {}
+for _, w in ipairs(entries("wing")) do standings[#standings + 1] = w.data.text end
+check(table.concat(standings, ",") == "Friendly,Honored,Revered,Exalted", "sections by standing", table.concat(standings, ","))
+MOCK.rep[890] = nil
+
+-- tooltips name your side's vendor and standing
+local function tip(itemID)
+	local out = {}
+	for _, l in ipairs(ns.TooltipLines(itemID) or {}) do out[#out + 1] = l[1] .. " = " .. l[2] end
+	return table.concat(out, " | ")
+end
+check(tip(19323):find("PvP: Stormpike Guard = Exalted", 1, true) and not tip(19323):find("Frostwolf", 1, true),
+	"The Unstoppable Force: Exalted with the Stormpike Guard, for the Alliance", tip(19323))
+MOCK.faction = "Horde"
+check(tip(19323):find("PvP: Frostwolf Clan = Exalted", 1, true), "and the Frostwolf Clan for the Horde", tip(19323))
+check(tip(272457):find("PvP: Lady Palanseer = 9,000 Honor · 15 AV", 1, true), "a Premier piece's tooltip says its price", tip(272457))
+
+-- search: your side's pieces only
+tab("pvp"):Click()
+check(search("magus") == 16, "a Horde search for magus finds the 8 blue and 8 epic mage pieces", #entries("item"))
+UI:ClearSearch()
+MOCK.faction = "Alliance"
+check(search("magus") == 0, "and an Alliance one finds none", #entries("item"))
+UI:ClearSearch()
+
+-- the Premier sets are on the Sets tab, priced
+MOCK.faction = "Horde"
+local regalia
+for _, st in ipairs(ns.Sets) do for _, id in ipairs(st.pieces) do if id == 272457 then regalia = st end end end
+check(regalia and regalia.name == "Champion's Regalia", "Champion's Regalia is on the Sets tab", regalia and regalia.name)
+tab("sets"):Click()
+UI:Select(regalia)
+openAll()
+local priced = 0
+for _, e in ipairs(entries("item")) do if e.data.source:find("Honor", 1, true) then priced = priced + 1 end end
+check(priced == #regalia.pieces, "and every piece says its price there", priced .. " of " .. #regalia.pieces)
+
+-- the wishlist files PvP gear under its vendor list
+ns.Wishlist.Toggle(272457)
+local premier
+for _, e in ipairs(UI.modes.wishlist.Entries()) do if e.key == "PREMIER" then premier = e end end
+check(premier, "a wanted Premier piece is listed under Premier gear")
+ns.Wishlist.Toggle(272457)
+
+-- every view renders, every section open, for each side and for neither
+for _, f in ipairs({ "Alliance", "Horde", false }) do
+	MOCK.faction = f or nil
+	tab("pvp"):Click()
+	for _, e in ipairs(ns.PvP) do UI:Select(e); openAll() end
+end
+check(true, "every PvP view renders for either side or none")
+MOCK.level, MOCK.faction = level, faction
+wipe(UI.sections)
+tab("dungeons"):Click()
 end)()
 
 ---------------------------------------------------------------- globals

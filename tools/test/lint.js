@@ -23,7 +23,7 @@ const KNOWN = new Set(`
   UnitClass UnitFactionGroup TooltipDataProcessor Enum ItemRefTooltip
   GetQuestGreenRange QuestDifficultyColors StaticPopupDialogs StaticPopup_Show CLOSE
   C_QuestLog UnitRace C_Map UiMapPoint C_SuperTrack TomTom C_Reputation FACTION_STANDING_LABEL
-  UnitExists UnitIsPlayer UnitName CLASS_ICON_TCOORDS
+  UnitExists UnitIsPlayer UnitName UnitPVPRank CLASS_ICON_TCOORDS
   GetRealmName RAID_CLASS_COLORS LOCALIZED_CLASS_NAMES_MALE GetInventoryItemLink PawnShouldItemLinkHaveUpgradeArrow
   C_AddOns GetAddOnMetadata date C_ChatInfo IsInGroup IsInRaid GetNumGroupMembers Ambiguate
   LE_PARTY_CATEGORY_INSTANCE LE_PARTY_CATEGORY_HOME
