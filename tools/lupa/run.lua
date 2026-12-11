@@ -2879,6 +2879,7 @@ check(tip:find("quests", 1, true) and tip:find("sets", 1, true) and tip:find("Pv
 MOCK.level, MOCK.faction, MOCK.classFile = level, faction, classFile
 wipe(UI.sections)
 wipe(UI.backStack)
+UI:Show()   -- the checks after this one expect the window open
 end)()
 
 ---------------------------------------------------------------- 1.16.0: look
@@ -2887,6 +2888,9 @@ local K, C, Group = ns.UIKit, ns.COLORS, ns.Group
 local level, faction = MOCK.level, MOCK.faction
 wipeFilters()
 wipe(UI.sections)
+-- each page opens at the top, as the checks below expect (pages otherwise reopen where they were left)
+wipe(UI.scrolls)
+wipe(UI.backStack)
 wipe(ns.char.wishlist)
 -- the x of a right-anchored point, SetPoint("RIGHT", x, y) or SetPoint("RIGHT", rel, "LEFT", x, y)
 local function rightX(fs)
