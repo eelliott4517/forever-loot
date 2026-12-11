@@ -34,6 +34,16 @@ end
 -- Order on a page: what you can do first, then what's coming, then what's behind you
 local ORDER = { active = 1, ready = 2, locked = 3, level = 4, rep = 4, skill = 4, special = 4, done = 5, closed = 6 }
 
+-- What ready quests sort by: where they start, so each hub's pickups sit together; quests an
+-- item starts come after the zones, and the ones nobody knows the start of last
+local function ZoneKey(q)
+	local zone = K.QuestStartZone(q.id)
+	if not zone then return "\255\255" end
+	local info = ns.QuestInfo[q.id]
+	if info.from[1] == "item" then return "\255" end
+	return zone
+end
+
 -- An instance's quests for your faction, race and class, with each one's status
 local function QuestsOf(d)
 	local out, other = {}, 0
@@ -42,12 +52,14 @@ local function QuestsOf(d)
 		if status == "other" then
 			other = other + 1
 		else
-			out[#out + 1] = { q = q, status = status, complete = complete }
+			-- (everything ranked with ready quests gets a zone, so the order stays consistent)
+			out[#out + 1] = { q = q, status = status, complete = complete, zone = (ORDER[status] or 2) == 2 and ZoneKey(q) or nil }
 		end
 	end
 	table.sort(out, function(a, b)
 		local oa, ob = ORDER[a.status] or 2, ORDER[b.status] or 2
 		if oa ~= ob then return oa < ob end
+		if a.zone and b.zone and a.zone ~= b.zone then return a.zone < b.zone end
 		if (a.q.level or 0) ~= (b.q.level or 0) then return (a.q.level or 0) < (b.q.level or 0) end
 		return a.q.name < b.q.name
 	end)
@@ -76,13 +88,18 @@ local function TodoOf(d)
 	return out, easy
 end
 
+-- An instance whose minimum level is more than this above yours goes under Later
+local LATER_LEVELS = 8
+
 -- The "can do" page's lists: a quest two instances list (The Challenge, in Dire Maul and
--- Blackrock Depths) shows under the first one only
+-- Blackrock Depths) shows under the first one only. Instances well above your level go in
+-- `later`; the counts (total, places) are of the ones near your level.
 local function AllTodo()
 	local c = ns.QuestCache().extra
 	if c.allTodo then return c.allTodo end
-	local all = { byInstance = {}, total = 0, places = 0, easy = 0 }
+	local all = { byInstance = {}, total = 0, places = 0, easy = 0, later = {}, laterTotal = 0 }
 	local seen = {}
+	local level = ns.Spec.PlayerLevel()
 	for _, d in ipairs(Instances()) do
 		if not d.isTodo then
 			local list, easy = TodoOf(d)
@@ -95,8 +112,13 @@ local function AllTodo()
 				end
 			end
 			all.byInstance[d] = kept
-			all.total, all.easy = all.total + #kept, all.easy + easy
-			if #kept > 0 then all.places = all.places + 1 end
+			all.easy = all.easy + easy
+			if #kept > 0 and d.minLevel > level + LATER_LEVELS then
+				all.later[#all.later + 1] = d
+				all.laterTotal = all.laterTotal + #kept
+			elseif #kept > 0 then
+				all.total, all.places = all.total + #kept, all.places + 1
+			end
 		end
 	end
 	c.allTodo = all
@@ -127,7 +149,7 @@ local function CreateQuestHeader(parent, width)
 	w.status:SetSize(16, 16)
 	w.status:SetPoint("LEFT", K.STATUS_X, 0)
 	w.levels = K.Text(w, "GameFontHighlightSmall", "RIGHT")
-	w.levels:SetPoint("RIGHT", -28, 0)
+	w.levels:SetPoint("RIGHT", K.TEXT_RIGHT or -28, 0)
 	w.text = K.Text(w, "GameFontHighlight")
 	w.text:SetPoint("LEFT", w.status, "RIGHT", 6, 0)
 	w.text:SetPoint("RIGHT", w.levels, "LEFT", -10, 0)
@@ -338,26 +360,32 @@ function Quests.ShowHeader(ui, h, d)
 	h.about = LEGEND .. "Open a quest for where it starts and the quests before it; the pin button puts a map pin on the quest giver."
 end
 
+-- Under a quest's header everything lines up under its name: the detail lines' text (a qline
+-- starts its text 14 in from its indent), the reward rows' icons; the quests before it sit one
+-- step further in, their status marks under the detail text
+local DETAIL = K.QUEST_DETAIL_X - 14
+local STEP = DETAIL + 14
+
 -- How to get one quest: where it starts and ends, any lead-in, the quests before it, its rewards
 local function AddQuestDetails(ui, d, e)
 	local q, info = e.q, e.q.id and ns.QuestInfo[e.q.id]
 	ui:AddGap(2)
 	local start = K.QuestStartLine(q)
 	if start then
-		start.right, start.indent = nil, 8
+		start.right, start.indent = nil, DETAIL
 		ui:AddEntry("qline", QLINE_H, start)
 	else
-		ui:AddEntry("qline", QLINE_H, { text = "Where it starts isn't on Wowhead yet.", color = C.grey, indent = 8 })
+		ui:AddEntry("qline", QLINE_H, { text = "Where it starts isn't on Wowhead yet.", color = C.grey, indent = DETAIL })
 	end
 	if info and info.to then
-		ui:AddEntry("qline", QLINE_H, { text = "Turn in: " .. ns.QuestGiverText(info.to), color = C.white, indent = 8,
+		ui:AddEntry("qline", QLINE_H, { text = "Turn in: " .. ns.QuestGiverText(info.to), color = C.white, indent = DETAIL,
 			giver = info.to, name = q.name, tipTitle = q.name })
 	end
 	if e.status ~= "done" then
 		for _, lead in ipairs(info and info.lead or {}) do
 			local status = ns.QuestStatus(lead)
 			if status ~= "done" and status ~= "other" then
-				ui:AddEntry("qline", QLINE_H, StepLine(lead, 8, "Lead-in (optional): "))
+				ui:AddEntry("qline", QLINE_H, StepLine(lead, DETAIL, "Lead-in (optional): "))
 			end
 		end
 	end
@@ -368,45 +396,62 @@ local function AddQuestDetails(ui, d, e)
 			if ns.QuestStatus(id) == "done" then done = done + 1 end
 		end
 		ui:AddEntry("qline", QLINE_H, { text = "Before it, in order: " .. Count(#chain, "quest") ..
-			(done > 0 and (", " .. done .. " done") or ""), color = C.gold, indent = 8 })
-		for _, id in ipairs(chain) do ui:AddEntry("qline", QLINE_H, StepLine(id, 18)) end
+			(done > 0 and (", " .. done .. " done") or ""), color = C.gold, indent = DETAIL })
+		for _, id in ipairs(chain) do ui:AddEntry("qline", QLINE_H, StepLine(id, STEP)) end
 	end
 	local choices = K.VisibleItems(q.choices or {})
 	local rewards = K.VisibleItems(q.rewards or {})
 	if #choices + #rewards > 0 then
 		ui:AddEntry("qline", QLINE_H, { text = #choices > 1 and ("Rewards: choose 1 of " .. #choices ..
-			(#rewards > 0 and (", plus " .. #rewards) or "")) or "Rewards", color = C.gold, indent = 8 })
-		for _, itemID in ipairs(choices) do ui:AddEntry("item", ITEM_H, { itemID = itemID }) end
-		for _, itemID in ipairs(rewards) do ui:AddEntry("item", ITEM_H, { itemID = itemID }) end
+			(#rewards > 0 and (", plus " .. #rewards) or "")) or "Rewards", color = C.gold, indent = DETAIL })
+		for _, itemID in ipairs(choices) do ui:AddEntry("item", ITEM_H, { itemID = itemID, indent = K.QUEST_DETAIL_X }) end
+		for _, itemID in ipairs(rewards) do ui:AddEntry("item", ITEM_H, { itemID = itemID, indent = K.QUEST_DETAIL_X }) end
 	end
 	ui:AddGap(SECTION_GAP)
 end
 
-local function RenderTodo(ui)
-	local any = false
-	local all = AllTodo()
-	for _, d in ipairs(Instances()) do
-		local todo = all.byInstance[d] or {}
-		if #todo > 0 then
-			any = true
-			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
-			if not ui:AddSection("t:" .. d.key, d.name, Count(#todo, "quest") .. "   ·   " .. K.LevelText(d)) then
-				ui:AddGap(2)
-				for _, e in ipairs(todo) do
-					ui:AddEntry("qline", QLINE_H, QuestLine(d, e.q, e.status, e.complete, 0))
-					-- the quest itself is the step when you can take it or have it
-					if not (e.status == "ready" or e.status == "active") then
-						for _, step in ipairs(e.steps) do
-							ui:AddEntry("qline", QLINE_H, StepLine(step.id, 18, "Next: "))
-						end
-					end
-				end
+-- One instance on the "can do" page: its quests, each with the next step when that's another quest
+local function AddTodoInstance(ui, d, todo)
+	if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+	if ui:AddSection("t:" .. d.key, d.name, Count(#todo, "quest") .. "   ·   " .. K.LevelText(d)) then return end
+	ui:AddGap(2)
+	for _, e in ipairs(todo) do
+		ui:AddEntry("qline", QLINE_H, QuestLine(d, e.q, e.status, e.complete, 0))
+		-- the quest itself is the step when you can take it or have it
+		if not (e.status == "ready" or e.status == "active") then
+			for _, step in ipairs(e.steps) do
+				ui:AddEntry("qline", QLINE_H, StepLine(step.id, 18, "Next: "))
 			end
 		end
 	end
-	if not any then
+end
+
+-- The instances near your level, then the ones well above it in one Later section at the bottom
+local function RenderTodo(ui)
+	local all = AllTodo()
+	local later = {}
+	for _, d in ipairs(all.later) do later[d] = true end
+	for _, d in ipairs(Instances()) do
+		local todo = all.byInstance[d] or {}
+		if #todo > 0 and not later[d] then AddTodoInstance(ui, d, todo) end
+	end
+	if all.total == 0 and #all.later == 0 then
 		ui:AddEntry("note", NOTE_H, { text = "No dungeon or raid quest to pick up or work toward right now." })
 		ui:AddEntry("note", NOTE_H, { text = "Pick a dungeon or raid on the left to see all its quests and how to get them." })
+		return
+	elseif all.total == 0 then
+		ui:AddEntry("note", NOTE_H, { text = "Nothing near your level to pick up or work toward right now." })
+	end
+	if #all.later > 0 then
+		local low, high = all.later[1].minLevel, all.later[1].maxLevel
+		for _, d in ipairs(all.later) do
+			low, high = math.min(low, d.minLevel), math.max(high, d.maxLevel)
+		end
+		if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+		if not ui:AddSection("t:later", "Later", Count(all.laterTotal, "quest") .. "   ·   " ..
+			K.LevelText({ minLevel = low, maxLevel = high })) then
+			for _, d in ipairs(all.later) do AddTodoInstance(ui, d, all.byInstance[d]) end
+		end
 	end
 end
 
@@ -414,7 +459,7 @@ function Quests.Render(ui, d)
 	if d.isTodo then return RenderTodo(ui) end
 	local list, other = QuestsOf(d)
 	for _, e in ipairs(list) do
-		local text, color = K.QuestStatusText(e.status, e.complete, e.q.id, e.q)
+		local text, color = K.QuestTagText(e.status, e.complete, e.q.id, e.q)
 		if not ui:AddSection(SectionID(d, e.q), e.q.name, text or "", "qhead",
 			{ quest = e.q, status = e.status, complete = e.complete, rightColor = color }) then
 			AddQuestDetails(ui, d, e)
@@ -455,6 +500,10 @@ local function QuestWords(q)
 	return K.Simplify(table.concat(words, " ")) .. (d and K.PlaceWords(d) or "")
 end
 
+-- Each quest that matches, with the rewards that made it match: a reward the search finds by
+-- itself (its name, slot, stats, or "wanted" for one on your wishlist), or with the quest's
+-- words ("defias gloves"). A quest found by its own name or giver lists only the rewards that
+-- match by themselves.
 function Quests.Find(filter)
 	local terms = K.ParseQuery(filter.text)
 	local byItem = filter.slot or filter.kind
@@ -462,22 +511,28 @@ function Quests.Find(filter)
 	for _, d in ipairs(Instances()) do
 		local rows = {}
 		for _, e in ipairs(not d.isTodo and (QuestsOf(d)) or {}) do
-			local q, hit = e.q, false
+			local q, named = e.q, false
 			local words = QuestWords(q)
 			if not byItem then
-				hit = true
+				named = true
 				for _, t in ipairs(terms) do
-					if not words:find(t, 1, true) then hit = false end
+					if not words:find(t, 1, true) then named = false end
 				end
 			end
-			if not hit then
-				for _, list in ipairs({ q.choices or {}, q.rewards or {} }) do
-					for _, itemID in ipairs(list) do
-						if K.Visible(itemID) and K.Matches(K.SearchInfo(itemID), terms, filter, words) then hit = true end
+			local items = {}
+			for _, list in ipairs({ q.choices or {}, q.rewards or {} }) do
+				for _, itemID in ipairs(list) do
+					local wish = ns.Wishlist.IsWanted(itemID) and " wanted wishlist " or ""
+					if K.Visible(itemID) and K.Matches(K.SearchInfo(itemID), terms, filter, named and wish or (words .. wish)) then
+						items[#items + 1] = itemID
 					end
 				end
 			end
-			if hit then rows[#rows + 1] = QuestLine(d, q, e.status, e.complete, 0) end
+			if named or #items > 0 then
+				local row = QuestLine(d, q, e.status, e.complete, 0)
+				row.items = items
+				rows[#rows + 1] = row
+			end
 		end
 		if #rows > 0 then
 			groups[#groups + 1] = { entry = d, rows = rows }
@@ -487,11 +542,17 @@ function Quests.Find(filter)
 	return groups, total
 end
 
+-- Where a quest line's name starts (its status mark is at 14): its matching rewards line up there
+local LINE_NAME_X = 33
+
 function Quests.AddResults(ui, g)
 	if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
 	local d = g.entry
 	if ui:AddSection("s:q:" .. d.key, d.name, Count(#g.rows, "quest") .. "   ·   " .. K.LevelText(d)) then return end
-	for _, r in ipairs(g.rows) do ui:AddEntry("qline", QLINE_H, r) end
+	for _, r in ipairs(g.rows) do
+		ui:AddEntry("qline", QLINE_H, r)
+		for _, itemID in ipairs(r.items or {}) do ui:AddEntry("item", ITEM_H, { itemID = itemID, indent = LINE_NAME_X }) end
+	end
 end
 
 UI:RegisterMode(Quests)

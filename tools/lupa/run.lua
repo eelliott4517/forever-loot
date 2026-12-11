@@ -373,7 +373,8 @@ for _, e in ipairs(entries("recipe")) do if not e.data.recipe.item and e.data.re
 UI.loot:ScrollTo(enchantEntry.y)
 local enchantRow
 for _, r in ipairs(painted("recipe")) do if r.entry == enchantEntry.data then enchantRow = r end end
-check(enchantRow and enchantRow.type:GetText() == "Enchant" and enchantRow.name:GetText() == enchantEntry.data.recipe.name, "enchants show their own name and Enchant")
+check(enchantRow and enchantRow.type:GetText() == "" and enchantRow.name:GetText() == enchantEntry.data.recipe.name,
+	"enchants show their own name (no Enchant under an enchants group: it would repeat it)")
 MOCK.links = {}
 MOCK.shift = true
 enchantRow:Click()
@@ -532,26 +533,42 @@ check(UI.header.name:GetText() == "Wishlist" and UI.header.meta:GetText():find("
 local wrows = listRows()
 check(wrows[1].name:GetText() == "Everything" and wrows[1].sub:GetText() == "2 items", "list starts with Everything")
 check(wrows[2].entry == ns.DungeonByKey.DM and wrows[3].entry == lw and #wrows == 3, "then each source, dungeons first")
-check(#entries("item") == 0 and #entries("recipe") == 0 and #entries("wing") == 2, "its groups start collapsed")
+-- Everything is grouped by slot, in character-sheet order
+local slotOrder = { Head = 1, Neck = 2, Shoulder = 3, Back = 4, Chest = 5, Wrist = 6, Hands = 7, Waist = 8, Legs = 9, Feet = 10,
+	Finger = 11, Trinket = 12, ["Main Hand"] = 13, ["Off Hand"] = 14, Ranged = 15, Other = 16 }
+local wishWings, inOrder = entries("wing"), true
+for i, e in ipairs(wishWings) do
+	if not slotOrder[e.data.text] or (i > 1 and slotOrder[e.data.text] <= slotOrder[wishWings[i - 1].data.text]) then inOrder = false end
+end
+check(#entries("item") == 0 and #entries("recipe") == 0 and #wishWings >= 1 and inOrder, "its slot groups start collapsed, in sheet order",
+	#wishWings > 0 and wishWings[1].data.text)
 openAll()
-check(#entries("item") == 1 and #entries("recipe") == 1, "opened: one drop row and one recipe row")
-local wishItem = painted("item")[1]
-check(wishItem.sourceText and wishItem.source:IsShown(), "drops show which boss has them")
-check(painted("recipe")[1].mats:GetText() ~= "", "recipes show their materials")
+check(#entries("item") == 2 and #entries("recipe") == 0, "opened: a row per item, the crafted one too")
+local function wishRow(id)
+	for _, r in ipairs(painted("item")) do if r.itemID == id then return r end end
+end
+local wishItem = wishRow(wantedID)
+check(wishItem and wishItem.sourceText and wishItem.source:IsShown(), "drops show which boss has them")
+check(wishRow(craftedID) and wishRow(craftedID).sourceText == "Leatherworking", "a crafted one, which profession makes it")
 
 MOCK.bags[wantedID] = 1
 MOCK.Fire("BAG_UPDATE_DELAYED")
 MOCK.RunTimers()
-wishItem = painted("item")[1]
+wishItem = wishRow(wantedID)
 check(wishItem.badge:IsShown() and wishItem.badge:GetText() == "Owned", "items you carry show Owned")
 check(UI.header.meta:GetText():find("1 owned", 1, true), "and the header counts them")
 MOCK.bags[wantedID] = nil
 MOCK.equipped[craftedID] = true
 UI:Refresh()
-check(painted("recipe")[1].badge:GetText() == "Owned", "so do items you're wearing")
+check(wishRow(craftedID).badge:GetText() == "Owned", "so do items you're wearing")
 MOCK.equipped[craftedID] = nil
+listRows()[3]:Click()
+openAll()
+check(UI.current == lw and #entries("recipe") == 1 and painted("recipe")[1].mats:GetText() ~= "", "a profession's entry shows the recipe and its materials")
+UI:Select(listRows()[1].entry)
 
 listRows()[2]:Click()
+openAll()
 check(UI.current == ns.DungeonByKey.DM and #entries("item") == 1 and #entries("recipe") == 0,
 	"clicking a source shows just its items")
 UI.searchBox:Type(ns.Items[craftedID][1])
@@ -583,18 +600,20 @@ MOCK.loot = {}
 -- Take things off from the Wishlist tab
 tab("wishlist"):Click()
 UI:Select(listRows()[1].entry)
-painted("item")[1]:Click("RightButton")
-check(not ns.Wishlist.IsWanted(wantedID) and #entries("item") == 0 and chatHas("is off your wishlist"), "right-click in the list takes it off")
+openAll()
+wishRow(wantedID):Click("RightButton")
+check(not ns.Wishlist.IsWanted(wantedID) and #entries("item") == 1 and chatHas("is off your wishlist"), "right-click in the list takes it off")
 check(UI.header.meta:GetText():find("1 item", 1, true) and listRows()[1].sub:GetText() == "1 item", "the counts follow")
 ns.Wishlist.Toggle(987654)
 UI:Refresh()
 UI:BuildList()
-local elsewhere = false
-for _, e in ipairs(entries("wing")) do if e.data.text == "No known source" then elsewhere = true end end
-check(elsewhere, "an item nothing lists goes under No known source")
+local elsewhere, other = false, false
+for _, r in ipairs(listRows()) do if r.entry and r.entry.name == "No known source" then elsewhere = true end end
+for _, e in ipairs(entries("wing")) do if e.data.text == "Other" then other = true end end
+check(elsewhere and other, "an item nothing lists goes under No known source, and under Other on Everything")
 wipe(ns.char.wishlist)
 UI:Select(listRows()[1].entry)
-check(#entries("note") == 2 and UI.header.meta:GetText() == "Nothing on it yet", "an empty wishlist says how to add things")
+check(#entries("note") == 1 and UI.header.meta:GetText() == "Nothing on it yet", "an empty wishlist says so once, and how to add things")
 ns.minimapButton:GetScript("OnEnter")(ns.minimapButton)
 check(table.concat(GameTooltip.lines, "\n"):find("Wishlist: 0 items", 1, true), "the minimap tooltip counts the wishlist")
 SlashCmdList.FOREVERLOOT("dungeons")
@@ -751,12 +770,24 @@ for _, e in ipairs(entries("item")) do
 end
 check(ns.char.filters.hideClassic and classicLeft == 0, "Hide Classic takes out the Classic-only loot")
 search("gloves")
+-- (cloth from level 40 with no caster stat is lighter armor a rogue may still want)
+local function preRaidCloth(e)
+	local need
+	for _, l in ipairs(e[7] or {}) do need = need or tonumber(l:match("^Requires Level (%d+)")) end
+	for _, l in ipairs(e[7] or {}) do
+		if l:find("Intellect", 1, true) or l:find("Spirit", 1, true) or l:find("spells", 1, true) then return false end
+	end
+	return e[3]:match("^Cloth ") and need and need >= 40
+end
 local cantGloves = 0
-for _, e in ipairs(entries("item")) do if rogueCant(ns.Items[e.data.itemID]) and not ns.Items[e.data.itemID][8] then cantGloves = cantGloves + 1 end end
+for _, e in ipairs(entries("item")) do
+	local it = ns.Items[e.data.itemID]
+	if rogueCant(it) and not it[8] and not preRaidCloth(it) then cantGloves = cantGloves + 1 end
+end
 check(UI.searchTotal < gloves and cantGloves == 0, "searches follow the filters too", UI.searchTotal .. " of " .. gloves)
 UI:ClearSearch()
-tab("professions"):Click()
-check(not UI.toggles.myClass:IsShown(), "the Professions tab has no loot filters")
+tab("wishlist"):Click()
+check(not UI.toggles.myClass:IsShown(), "the Wishlist tab has no loot filters")
 tab("dungeons"):Click()
 UI.toggles.myClass:Click()
 UI.toggles.hideClassic:Click()
@@ -1353,7 +1384,7 @@ for _, e in ipairs(UI.entries) do
 end
 local stepLines, startLine, rewardsLine = 0, nil, nil
 for _, e in ipairs(defiasDetail) do
-	if e.kind == "qline" and e.data.questID and e.data.indent == 18 then stepLines = stepLines + 1 end
+	if e.kind == "qline" and e.data.questID and e.data.indent == 28 then stepLines = stepLines + 1 end
 	if e.kind == "qline" and (e.data.text or ""):find("^Starts: ") then startLine = e end
 	if e.kind == "qline" and (e.data.text or ""):find("^Rewards") then rewardsLine = e end
 end
@@ -2134,13 +2165,18 @@ check(table.concat(names, ",") == "Balance,Feral,Restoration", "each class has i
 -- The armor you'd wear by the item's level, or yours
 MOCK.classFile = "WARRIOR"
 ns.char.filters.spec, ns.char.filters.myClass = nil, true
-local mail45 = find(function(e) local r = req(e); return e[3]:match("^Mail ") and r and r >= 45 and not e[8] and e[4] ~= 2 end)
+-- mail for after 40: one with only a caster's stats, and one with Strength
+local mail45 = find(function(e) local r = req(e); return e[3]:match("^Mail ") and r and r >= 45 and not e[8] and e[4] ~= 2
+	and has(e, "Intellect") and not has(e, "Strength") and not has(e, "Agility") and not has(e, "Attack Power") end)
+local strMail45 = find(function(e) local r = req(e); return e[3]:match("^Mail ") and r and r >= 45 and not e[8] and e[4] ~= 2
+	and has(e, "Strength") and not has(e, "Intellect") end)
 local mail30 = find(function(e) local r = req(e); return e[3]:match("^Mail ") and r and r >= 25 and r < 38 and not e[8] end)
 local plate40 = find(function(e) local r = req(e); return e[3]:match("^Plate ") and r and r >= 40 and r < 50 and not e[8] end)
 local leather30 = find(function(e) local r = req(e); return e[3]:match("^Leather ") and r and r >= 25 and r < 38 and not e[8] end)
 MOCK.level = 25
-check(K.Visible(mail30) and K.Visible(plate40) and not K.Visible(mail45) and not K.Visible(leather30),
-	"a level 25 warrior sees mail for now and plate for 40 on, not mail for after 40", (mail30 or "?") .. " " .. (plate40 or "?") .. " " .. (mail45 or "?"))
+check(K.Visible(mail30) and K.Visible(plate40) and not K.Visible(mail45) and not K.Visible(leather30) and K.Visible(strMail45),
+	"a level 25 warrior sees mail for now and plate for 40 on; mail for after 40 only with his stats",
+	(mail30 or "?") .. " " .. (plate40 or "?") .. " " .. (mail45 or "?") .. " " .. (strMail45 or "?"))
 MOCK.level = 60
 check(not K.Visible(mail30) and K.Visible(plate40), "a level 60 warrior sees plate, not mail")
 MOCK.classFile = "HUNTER"
@@ -2176,8 +2212,8 @@ check(fury > 0 and fury < all, "and the raid shows only Fury's gear", fury .. " 
 UI.specButton:MockPick("Any spec")
 check(ns.char.filters.spec == nil and ns.char.filters.myClass, "Any spec keeps My class")
 UI.toggles.myClass:Click()
-tab("professions"):Click()
-check(not UI.specButton:IsShown(), "no spec dropdown on Professions")
+tab("wishlist"):Click()
+check(not UI.specButton:IsShown(), "no spec dropdown on the Wishlist")
 
 -- Pawn's arrow, for an upgrade it vouches for
 tab("raids"):Click()
@@ -3165,6 +3201,333 @@ check(search("wanted") == 1, "a PvP search for wanted finds your wishlisted piec
 UI:ClearSearch()
 ns.Wishlist.Toggle(272457)
 MOCK.level, MOCK.faction = level, faction
+wipe(UI.sections)
+tab("dungeons"):Click()
+end)()
+
+---------------------------------------------------------------- 1.16.0: use
+;(function()
+wipe(UI.scrolls)
+wipe(UI.backStack)
+local K, Spec, QI = ns.UIKit, ns.Spec, ns.QuestInfo
+local saved = { level = MOCK.level, class = MOCK.classFile, faction = MOCK.faction, filters = {} }
+for k, v in pairs(ns.char.filters) do saved.filters[k] = v end
+local function reset()
+	MOCK.questsDone, MOCK.questLog, MOCK.level, MOCK.faction, MOCK.classFile = {}, {}, 25, "Alliance", "ROGUE"
+	MOCK.race = { "Human", "Human", 1 }
+	ns.char.filters.myClass, ns.char.filters.hideClassic, ns.char.filters.spec = false, false, nil
+	wipe(UI.sections)
+end
+reset()
+
+-- My class keeps pre-raid gear of a lighter armor type: a level 58 warrior's standard list
+MOCK.classFile, MOCK.level = "WARRIOR", 58
+ns.char.filters.myClass = true
+local PRE_RAID = { 11726, 15063, 15062, 12927, 14637, 14641, 14616, 15051, 19146, 13404 }
+local hidden = {}
+for _, id in ipairs(PRE_RAID) do if not K.Visible(id) then hidden[#hidden + 1] = ns.Items[id][1] end end
+check(#hidden == 0, "a level 58 warrior's pre-raid list shows: Savage Gladiator Chain, Devilsaur, Mask of the Unforgiven...",
+	table.concat(hidden, ", "))
+ns.char.filters.spec = "fury"
+hidden = {}
+for _, id in ipairs(PRE_RAID) do if not K.Visible(id) then hidden[#hidden + 1] = ns.Items[id][1] end end
+check(#hidden == 0, "for a Fury warrior too", table.concat(hidden, ", "))
+ns.char.filters.spec = nil
+local function has(e, text)
+	for _, l in ipairs(e[7] or {}) do if l:find(text, 1, true) then return true end end
+	return false
+end
+local function need(e)
+	for _, l in ipairs(e[7] or {}) do
+		local n = l:match("^Requires Level (%d+)")
+		if n then return tonumber(n) end
+	end
+end
+local function lowest(pred)
+	local best
+	for id, e in pairs(ns.Items) do if (not best or id < best) and pred(e, id) then best = id end end
+	return best
+end
+local casterMail = lowest(function(e) local r = need(e); return e[3]:match("^Mail ") and r and r >= 45 and not e[8]
+	and has(e, "Intellect") and has(e, "healing") and not has(e, "Strength") and not has(e, "Agility") and not has(e, "Attack Power") end)
+local casterCloth = lowest(function(e) local r = need(e); return e[3]:match("^Cloth ") and r and r >= 50 and not e[8]
+	and has(e, "Intellect") and has(e, "chance to hit by") and not has(e, "Strength") and not has(e, "Agility") end)
+local oldMail = lowest(function(e) local r = need(e); return e[3]:match("^Mail ") and r and r >= 20 and r < 40 and not e[8]
+	and has(e, "Strength") end)
+check(casterMail and not K.Visible(casterMail), "but not mail with only a healer's stats", casterMail)
+check(casterCloth and not K.Visible(casterCloth), "nor a cloth belt with Intellect and hit", casterCloth)
+check(oldMail and not K.Visible(oldMail), "nor the Strength mail he outgrew", oldMail)
+MOCK.classFile = "HUNTER"
+check(K.Visible(15063) and K.Visible(15062) and not K.Visible(casterCloth), "a hunter at 58 sees Devilsaur, and no Intellect cloth")
+MOCK.classFile = "PALADIN"
+ns.char.filters.spec = "retribution"
+check(K.Visible(11726), "a Retribution paladin sees Savage Gladiator Chain")
+ns.char.filters.spec = "holy"
+check(K.Visible(casterMail) and not K.Visible(15063), "a Holy one, healer's mail and no Devilsaur")
+ns.char.filters.spec = nil
+MOCK.classFile = "WARRIOR"
+local text = K.ClassFilterText()
+check(text:find("Lighter armor that needs level 40 or more shows when it has stats a Warrior spec wants.", 1, true)
+	and not text:find("\226\128\148", 1, true), "the My class tooltip says when lighter armor shows", text)
+MOCK.classFile = "MAGE"
+check(not K.ClassFilterText():find("Lighter armor", 1, true), "a mage has no lighter armor to mention")
+reset()
+
+-- A quest you can pick up says where it starts; the "!" already says you can
+SlashCmdList.FOREVERLOOT("dungeons")
+local dm = ns.DungeonByKey.DM
+local byID = {}
+for _, q in ipairs(dm.quests) do if q.id then byID[q.id] = q end end
+check(K.QuestTag(byID[168]):find("Stormwind City", 1, true) and not K.QuestTag(byID[168]):find("Available", 1, true),
+	"a quest to pick up names the zone it starts in", K.QuestTag(byID[168]))
+check(K.QuestTag(byID[373]):find("From an item", 1, true), "or that an item starts it", K.QuestTag(byID[373]))
+check(K.QuestTag(byID[166]):find("6 quests first", 1, true), "other statuses keep their words", K.QuestTag(byID[166]))
+SlashCmdList.FOREVERLOOT("quests")
+UI:Select(dm)
+local ready, readyOrder = {}, true
+for _, e in ipairs(entries("qhead")) do
+	if e.data.status == "ready" then ready[#ready + 1] = e.data end
+end
+local function zoneRank(d)
+	local from = QI[d.quest.id] and QI[d.quest.id].from
+	return from[1] == "item" and "\255" or ns.MapName(from[3])
+end
+for i = 2, #ready do
+	local a, b = ready[i - 1], ready[i]
+	if zoneRank(a) > zoneRank(b) or (zoneRank(a) == zoneRank(b) and (a.quest.level or 0) > (b.quest.level or 0)) then readyOrder = false end
+end
+check(#ready >= 4 and readyOrder and ready[1].right == "Stormwind City" and ready[#ready].right == "From an item",
+	"on the Quests tab ready quests sort by start zone, then level", #ready > 0 and ready[1].right)
+local head
+for _, w in ipairs(painted("qhead")) do if w.quest and w.quest.id == 168 then head = w end end
+head:GetScript("OnEnter")(head)
+check(MOCK.TooltipText():find("Available", 1, true), "its tooltip keeps the full status")
+head:GetScript("OnLeave")(head)
+
+-- Details line up under the quest's name (its status mark at 6, the name at 28)
+check(K.QUEST_DETAIL_X == 28 and select(4, head.text:GetPoint(1)) == 6 and head.status:GetPoint(1) == "LEFT",
+	"a quest's name starts at 28", K.QUEST_DETAIL_X)
+UI.sections["q:DM:166"] = true
+UI:Refresh()
+local detailX, stepX, rewardX = {}, {}, {}
+local inDefias = false
+for _, e in ipairs(UI.entries) do
+	if e.kind == "qhead" then inDefias = e.data.quest.id == 166
+	elseif inDefias and e.kind == "qline" and e.data.status then stepX[14 + e.data.indent] = true
+	elseif inDefias and e.kind == "qline" then detailX[14 + e.data.indent] = true
+	elseif inDefias and e.kind == "item" then rewardX[e.data.indent] = true end
+end
+local function only(set, x) local n = 0; for k in pairs(set) do n = n + 1; if k ~= x then return false end end; return n > 0 end
+check(only(detailX, 28) and only(stepX, 42) and only(rewardX, 28),
+	"on the Quests tab: details at 28, the quests before it a step in (42), reward icons at 28")
+SlashCmdList.FOREVERLOOT("dungeons")
+UI:Select(dm)
+UI.sections["d:DM:quests"], UI.sections["d:DM:q:166"] = true, true
+UI:Refresh()
+detailX, rewardX, inDefias = {}, {}, false
+for _, e in ipairs(UI.entries) do
+	if e.kind == "quest" then inDefias = e.data.quest.id == 166
+	elseif inDefias and e.kind == "qline" then detailX[14 + (e.data.indent or 0)] = true
+	elseif inDefias and e.kind == "item" then rewardX[e.data.indent] = true end
+end
+check(only(detailX, 28) and only(rewardX, 28), "and on the Dungeons tab")
+reset()
+
+-- "Quests you can do" stays near your level: the rest go under Later
+MOCK.level = 20
+SlashCmdList.FOREVERLOOT("quests")
+UI:Select(UI.modes.quests.Entries()[1])
+local wings, laterAt = {}, nil
+for i, e in ipairs(entries("wing")) do
+	wings[#wings + 1] = e.data.text
+	if e.data.id == "t:later" then laterAt = i end
+end
+check(laterAt == #wings and not table.concat(wings, ","):find("Zul'Farrak", 1, true)
+	and not table.concat(wings, ","):find("Stratholme", 1, true), "at 20, Zul'Farrak and Stratholme aren't listed", table.concat(wings, ", "))
+local near, far = 0, 0
+for _, e in ipairs(entries("wing")) do
+	local d = ns.DungeonByKey[(e.data.id or ""):match("^t:(.+)$") or ""]
+	if d then
+		if d.minLevel > 28 then far = far + 1 end
+		near = near + tonumber((e.data.right or ""):match("^(%d+) quest") or 0)
+	end
+end
+local laterWing = entries("wing")[laterAt]
+check(far == 0 and laterWing.data.text == "Later" and UI:IsCollapsed("t:later") and laterWing.data.right:find("^%d+ quests?   ·   Levels "),
+	"they're under one collapsed Later section at the bottom", laterWing and laterWing.data.right)
+check(UI.header.meta:GetText():find("^" .. near .. " quests? in ") and listRows()[1].sub:GetText():find(tostring(near), 1, true),
+	"the header and the list count only the near ones", UI.header.meta:GetText() .. " / " .. near)
+UI.sections["t:later"] = true
+UI:Refresh()
+local laterNames = {}
+for _, e in ipairs(entries("wing")) do laterNames[#laterNames + 1] = e.data.text end
+check(table.concat(laterNames, ","):find("Zul'Farrak", 1, true), "opening Later shows them, each collapsed", table.concat(laterNames, ", "))
+reset()
+
+-- Quests search shows the rewards that matched
+SlashCmdList.FOREVERLOOT("quests")
+UI.searchBox:Type("gloves")
+openAll()
+local underQuest, wrongSlot, lastWasQuest = 0, 0, false
+for _, e in ipairs(UI.entries) do
+	if e.kind == "item" then
+		if e.data.indent == 33 then underQuest = underQuest + 1 end
+		if K.SearchInfo(e.data.itemID).slot ~= "hands" then wrongSlot = wrongSlot + 1 end
+	end
+end
+check(underQuest > 0 and wrongSlot == 0 and underQuest == #entries("item"), "a reward search lists the gloves under each quest", underQuest)
+UI.searchBox:Type("gryan")
+openAll()
+check(#entries("qline") > 0 and #entries("item") == 0, "a quest found by its giver lists no rewards")
+local reward = byID[166].choices[1]
+ns.Wishlist.Toggle(reward)
+UI.searchBox:Type("wanted")
+openAll()
+local wantedQuest, wantedRow = false, false
+for _, e in ipairs(UI.entries) do
+	if e.kind == "qline" and e.data.questID == 166 then wantedQuest = true end
+	if e.kind == "item" and e.data.itemID == reward then wantedRow = true end
+end
+check(wantedQuest and wantedRow, "\"wanted\" finds the quest with your wishlist reward, and shows it")
+ns.Wishlist.Toggle(reward)
+UI:ClearSearch()
+reset()
+
+-- The wishlist's Everything page goes by slot
+wipe(ns.char.wishlist)
+local picks = { 15063, 15062, 11726, 19146, 12927 }
+for _, id in ipairs(picks) do ns.Wishlist.Toggle(id) end
+ns.Wishlist.Toggle(987654)
+SlashCmdList.FOREVERLOOT("wishlist")
+UI:Select(listRows()[1].entry)
+local slots = {}
+for _, e in ipairs(entries("wing")) do slots[#slots + 1] = e.data.text .. "=" .. e.data.right end
+check(table.concat(slots, ",") == "Shoulder=1 item,Chest=1 item,Wrist=1 item,Hands=1 item,Legs=1 item,Other=1 item",
+	"Everything groups the wishlist by slot, in sheet order", table.concat(slots, ","))
+openAll()
+local sourced = 0
+for _, e in ipairs(entries("item")) do if e.data.source and e.data.source ~= "" then sourced = sourced + 1 end end
+check(#entries("item") == 6 and sourced == 5, "each row keeps its source on the right", sourced)
+local dropSource
+for _, r in ipairs(listRows()) do
+	if r.entry and r.entry.minLevel and not dropSource then dropSource = r end
+end
+dropSource:Click()
+local plate = entries("wing")[1]
+check(plate and plate.data.right:find("^%d+ items?   ·   Levels? "), "a source's plate puts the count first", plate and plate.data.right)
+wipe(ns.char.wishlist)
+UI:Select(listRows()[1].entry)
+local notes = {}
+for _, e in ipairs(entries("note")) do notes[#notes + 1] = e.data.text end
+check(#notes == 1 and not notes[1]:find("empty", 1, true) and UI.header.meta:GetText() == "Nothing on it yet",
+	"an empty wishlist says so once", table.concat(notes, " / "))
+ns.db.chars["Altpal-MockRealm"] = { class = "PALADIN", level = 60, wishlist = { [11726] = true }, owned = {} }
+UI:BuildList()
+local altName
+for _, r in ipairs(listRows()) do if r.entry and r.entry.alt and r.entry.name == "Altpal" then altName = r.name:GetText() end end
+check(altName == "|cfff48cbaAltpal|r", "an alt's name is in its class color", altName)
+ns.db.chars["Altpal-MockRealm"] = nil
+reset()
+
+-- Professions: My class and Hide Classic go by what a recipe makes
+SlashCmdList.FOREVERLOOT("professions")
+check(UI.toggles.myClass:IsShown() and UI.toggles.hideClassic:IsShown(), "the loot filters are on the Professions tab")
+local bs = ns.ProfessionByKey.BS
+UI:Select(bs)
+openAll()
+local allBS = #entries("recipe")
+MOCK.classFile = "MAGE"
+UI.toggles.myClass:Click()
+openAll()
+local plateLeft, kept = 0, 0
+for _, e in ipairs(entries("recipe")) do
+	local it = e.data.recipe.item and ns.Items[e.data.recipe.item]
+	if it and it[3]:match("^Plate ") then plateLeft = plateLeft + 1 end
+	if not it or not K.SearchInfo(e.data.recipe.item).kind then kept = kept + 1 end
+end
+local hiddenNote = false
+for _, e in ipairs(entries("note")) do if e.data.text:find("hidden by the My class / Hide Classic filters", 1, true) then hiddenNote = true end end
+check(#entries("recipe") < allBS and plateLeft == 0 and kept > 0 and hiddenNote,
+	"a mage's Blacksmithing hides the plate, keeps what isn't gear, and says how many it hid", #entries("recipe") .. " of " .. allBS)
+local ench = ns.ProfessionByKey.ENCH
+UI:Select(ench)
+openAll()
+local enchants, shownEnchants = 0, 0
+for _, rec in ipairs(ench.recipes) do if not rec.item then enchants = enchants + 1 end end
+for _, e in ipairs(entries("recipe")) do if not e.data.recipe.item then shownEnchants = shownEnchants + 1 end end
+check(enchants > 50 and shownEnchants == enchants, "enchants always show", shownEnchants .. " of " .. enchants)
+UI.searchBox:Type("plate")
+local plateHits = 0
+for _, g in ipairs(UI.searchGroups or {}) do
+	for _, r in ipairs(g.rows) do
+		local it = r.recipe.item and ns.Items[r.recipe.item]
+		if it and it[3]:match("^Plate ") then plateHits = plateHits + 1 end
+	end
+end
+check(plateHits == 0, "and searches follow it")
+UI:ClearSearch()
+UI.toggles.myClass:Click()
+MOCK.classFile = "ROGUE"
+
+-- Recipe rows: the skill small, silver outside your professions; no type that repeats the group;
+-- nothing for an unknown source; the right text on the shared edge
+UI:Select(ns.ProfessionByKey.ALCH)
+openAll()
+local row = painted("recipe")[1]
+local silver = ns.COLORS.silver
+check(row.skill:GetFontObject() == GameFontHighlightSmall and row.skill._textColor[1] == silver[1],
+	"a profession you don't have: the skill number small and silver")
+local potionsRow
+for _, w in ipairs(painted("recipe")) do
+	if w.entry.recipe.item and ns.Items[w.entry.recipe.item][3] == "Potion" then potionsRow = w end
+end
+check(potionsRow and potionsRow.type:GetText() == "", "no \"Potion\" under Potions")
+local _, _, _, srcX = row.src:GetPoint(1)
+check(srcX == (K.TEXT_RIGHT or -28), "the right text sits on the shared edge", srcX)
+local unknown
+for _, p in ipairs(ns.Professions) do
+	for _, rec in ipairs(p.recipes) do if rec.src == "Unknown" and not unknown then unknown = { recipe = rec, prof = p } end end
+end
+if unknown then
+	K.kinds.recipe.fill(row, unknown)
+	check(row.src:GetText() == "", "an Unknown source prints nothing")
+end
+local lw = ns.ProfessionByKey.LW
+UI:Select(lw)
+openAll()
+row = painted("recipe")[1]
+check(row.skill:GetFontObject() == GameFontHighlightSmall and row.skill._textColor[1] ~= silver[1], "your own: skill-up colors")
+check(row.type:GetText() ~= "", "gear groups keep the slot")
+UI.searchBox:Type("copper bar")
+check(entries("wing")[1] and entries("wing")[1].data.text ~= entries("wing")[1].data.text:upper(), "search plates aren't in capitals",
+	entries("wing")[1] and entries("wing")[1].data.text)
+UI:ClearSearch()
+
+-- A recipe's tooltip says where each material comes from
+local withBar
+for _, rec in ipairs(ns.ProfessionByKey.BS.recipes) do
+	for i = 1, #rec.mats, 2 do if ns.Items[rec.mats[i]] and ns.Items[rec.mats[i]][1] == "Copper Bar" and not withBar then withBar = rec end end
+end
+K.kinds.recipe.fill(row, { recipe = withBar, prof = ns.ProfessionByKey.BS })
+row.entry = { recipe = withBar, prof = ns.ProfessionByKey.BS }
+row:GetScript("OnEnter")(row)
+check(MOCK.TooltipText():find("Copper Bar | made by Mining", 1, true), "Copper Bar: made by Mining", MOCK.TooltipText())
+row:GetScript("OnLeave")(row)
+local dropMat
+for _, p in ipairs(ns.Professions) do
+	for _, rec in ipairs(p.recipes) do
+		for i = 1, #rec.mats, 2 do
+			local src = ns.SourcesOf(rec.mats[i])
+			if not dropMat and #src == 1 and src[1].kind == "boss" then dropMat = rec.mats[i] end
+		end
+	end
+end
+local s = dropMat and ns.SourcesOf(dropMat)[1]
+check(dropMat and K.MaterialSource(dropMat) == s.boss.name .. ", " .. s.instance.name, "a dropped one: its boss and instance",
+	dropMat and K.MaterialSource(dropMat))
+
+for k, v in pairs(saved.filters) do ns.char.filters[k] = v end
+MOCK.level, MOCK.classFile, MOCK.faction = saved.level, saved.class, saved.faction
 wipe(UI.sections)
 tab("dungeons"):Click()
 end)()

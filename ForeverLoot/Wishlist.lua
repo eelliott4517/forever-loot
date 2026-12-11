@@ -141,12 +141,56 @@ local function Gather(filter)
 	return groups, total
 end
 
--- One collapsible section per source, collapsed like every other section
+-- The Everything page's groups: each slot in character-sheet order, then the rest
+local SLOT_GROUPS = {
+	{ "head", "Head" }, { "neck", "Neck" }, { "shoulder", "Shoulder" }, { "back", "Back" }, { "chest", "Chest" },
+	{ "wrist", "Wrist" }, { "hands", "Hands" }, { "waist", "Waist" }, { "legs", "Legs" }, { "feet", "Feet" },
+	{ "finger", "Finger" }, { "trinket", "Trinket" }, { "mainhand", "Main Hand" }, { "offhand", "Off Hand" },
+	{ "ranged", "Ranged" }, { "other", "Other" },
+}
+local SLOT_GROUP_OF = { onehand = "mainhand", twohand = "mainhand", shield = "offhand", relic = "ranged" }
+for _, g in ipairs(SLOT_GROUPS) do SLOT_GROUP_OF[g[1]] = SLOT_GROUP_OF[g[1]] or g[1] end
+
+local function SlotGroupOf(itemID)
+	local slot = K.SearchInfo(itemID).slot
+	local entry = ns.Items[itemID]
+	-- an off-hand-only weapon goes with shields and held items
+	if slot == "onehand" and entry and (entry[3] or ""):sub(1, 9) == "Off Hand " then return "offhand" end
+	return SLOT_GROUP_OF[slot] or "other"
+end
+
+-- Every wanted item once, grouped by slot, each row with its first source on the right (a
+-- crafted one says which profession makes it)
+local function BySlot()
+	local rows, seen = {}, {}
+	for _, g in ipairs((Gather())) do
+		for _, row in ipairs(g.rows) do
+			local itemID = row.itemID or (row.recipe and row.recipe.item)
+			if itemID and not seen[itemID] then
+				seen[itemID] = true
+				if row.recipe then
+					row = { itemID = itemID, source = row.prof.name, from = "Made with " .. row.prof.name .. ".", owned = row.owned }
+				end
+				local key = SlotGroupOf(itemID)
+				rows[key] = rows[key] or {}
+				table.insert(rows[key], row)
+			end
+		end
+	end
+	local groups = {}
+	for _, g in ipairs(SLOT_GROUPS) do
+		if rows[g[1]] then groups[#groups + 1] = { key = g[1], name = g[2], rows = rows[g[1]] } end
+	end
+	return groups
+end
+
+-- One collapsible section per source, collapsed like every other section: its count first,
+-- then its levels
 local function AddGroup(ui, g)
 	local e = g.entry
 	if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
 	local right = Count(#g.rows, "item")
-	if e.minLevel then right = K.LevelText(e) .. "   ·   " .. right end
+	if e.minLevel then right = right .. "   ·   " .. K.LevelText(e) end
 	local kind = (e.minLevel and "d:") or (e.recipes and "p:") or (e.sections and "v:") or ""
 	local id = (ui:IsSearching() and "s:w:" or "w:") .. kind .. e.key
 	if ui:AddSection(id, e.name, right) then return end
@@ -252,7 +296,7 @@ end
 
 -- The red bar marks dungeons for your level and professions you know, like the other tabs
 function Wishlist.RowInfo(entry)
-	if entry.alt then return entry.name, counts[entry] or 0, "", false end
+	if entry.alt then return ns.ClassName(entry.name, entry.alt.class), counts[entry] or 0, "", false end
 	local marker = false
 	if entry.minLevel then
 		local level = UnitLevel("player") or 0
@@ -324,15 +368,25 @@ end
 function Wishlist.Render(ui, entry)
 	if entry.alt then return RenderAlt(ui, entry) end
 	local shown = 0
-	for _, g in ipairs(Gather()) do
-		if entry == EVERYTHING or g.entry == entry then
-			AddGroup(ui, g)
+	if entry == EVERYTHING then
+		for _, g in ipairs(BySlot()) do
+			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+			if not ui:AddSection("w:slot:" .. g.key, g.name, Count(#g.rows, "item")) then
+				for _, row in ipairs(g.rows) do ui:AddEntry("item", ITEM_H, row) end
+			end
 			shown = shown + 1
+		end
+	else
+		for _, g in ipairs(Gather()) do
+			if g.entry == entry then
+				AddGroup(ui, g)
+				shown = shown + 1
+			end
 		end
 	end
 	if shown > 0 then return end
 	if ns.Wishlist.Count() == 0 then
-		ui:AddEntry("note", NOTE_H, { text = "Your wishlist is empty." })
+		-- the header already says it's empty
 		ui:AddEntry("note", NOTE_H, { text = "Right-click any item on the Dungeons, Raids or Sets tab, or any recipe on the Professions tab, to add it." })
 	else
 		ui:AddEntry("note", NOTE_H, { text = "Nothing from here is on your wishlist anymore." })
