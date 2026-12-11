@@ -98,7 +98,9 @@ def fdid_of(path):
 
 
 def file(path):
-    fdid = fdid_of(path)
+    # an icon given by file ID ("Interface\\Icons\\8095489") is that file, not a name to look up
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    fdid = int(name) if name.isdigit() else fdid_of(path)
     return by_fdid(fdid) if fdid else None
 
 
