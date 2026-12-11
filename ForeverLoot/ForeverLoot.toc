@@ -2,7 +2,7 @@
 ## Title: Forever Loot
 ## Notes: Dungeon and raid loot, quests (with the quests before each one and map pins on the quest givers), item sets, PvP gear and profession recipes for WoW: Forever, with class and spec filters, Shift-compare and Pawn's upgrade arrows, a search across all of them, a wishlist shared with your alts and your group, your own drop rates, and where-it-drops lines on every item tooltip. Built from Wowhead, wowtbc.gg, warcraft.wiki.gg, Mobalytics and cMaNGOS.
 ## Author: Ethan Elliott
-## Version: 1.15.0
+## Version: 1.16.0
 ## SavedVariables: ForeverLootDB
 ## SavedVariablesPerCharacter: ForeverLootCharDB
 ## IconTexture: Interface\Icons\INV_Box_01

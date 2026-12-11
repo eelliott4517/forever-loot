@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.0
+
+- **Go to where an item comes from.** Click a search result, a set piece, a wishlist row or a PvP upgrade and the window jumps to its boss, quest, recipe or vendor, opens just that section and lights the row. Its tooltip says where a click goes. `/fl` with a shift-clicked item does the same.
+- **Back.** After a jump, Back in the header returns you to where you were, search text, dropdowns and open groups included.
+- **It remembers your place.** Each character reopens on its own tab and page, pages keep their scroll while you're logged in, and the list scrolls to the open entry. Inside a dungeon with its boss targeted, the window opens on that boss.
+- **Search finds places.** Boss and dungeon names count: "vancleef" lists his drops, "strat" lists Stratholme's. `/fl deadmines` opens The Deadmines. Groups you opened stay open while you change the search, and Enter opens them all. Picking a slot or type while looking at a dungeon narrows to that dungeon.
+- **Dungeons and their quests link up.** "Quests (7)" in a dungeon's header opens it on the Quests tab, and "Loot" there comes back. With no dungeon remembered, the Dungeons tab opens on the one nearest your level.
+- **Who wants a drop, on the row.** Loot rows name the alts and group members who want them, in class colors, and each boss says how many of its drops are wanted while it's closed. The Wishlist tab no longer stars every row.
+- **My class keeps pre-raid gear.** Lighter armor that needs level 40 or more now shows when its stats suit your spec: a level 58 Warrior sees Devilsaur, Savage Gladiator Chain and Truestrike Shoulders again, a Hunter sees Devilsaur. Outgrown leveling mail and caster mail stay hidden. My class and Hide Classic now filter the Professions tab too.
+- **Quests say where they start.** A quest you can pick up names its zone (or "From an item") instead of "Available", sorted by zone so each town's pickups sit together. On "Quests you can do", dungeons more than 8 levels above you wait in a closed "Later" section. Quest searches list the matching rewards under each quest, and "wanted" finds quests with wishlist rewards.
+- **Wishlist by slot.** The Everything page groups your wishlist by slot, Head to Ranged, each item with where it comes from.
+- **PvP says each thing once.** Ranks and standings you haven't reached have grey titles, the rank vendor is listed once, the next standing says how much reputation it needs, and battleground pages show the copy of each reward for your level and the next one up, not every bracket's.
+- **A tidier page.** Right-hand text lines up on one edge on every tab, "Classic" isn't repeated on every row of a Classic raid or set, Forever's bosses with no portrait get a ring with their level, a boss whose drops the filters all hide is greyed out, and quest details and rewards line up under the quest's name.
+- **Professions.** Skill levels are smaller and grey outside your professions, gear-less groups drop their repeated slot text, and a recipe's tooltip says where each material comes from.
+
 ## 1.15.0
 
 - **A PvP tab.** Forever's PvP gear for your side, with what each piece costs:
