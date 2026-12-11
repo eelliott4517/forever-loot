@@ -637,7 +637,10 @@ C_Reputation = { GetFactionDataByID = function(id)
 	local rep = MOCK.rep[id]
 	if rep == nil then return nil end
 	local reaction = (rep >= 42000 and 8) or (rep >= 21000 and 7) or (rep >= 9000 and 6) or (rep >= 3000 and 5) or 4
-	return { factionID = id, reaction = reaction, currentStanding = rep }
+	-- where that standing starts and ends, absolute, as the game gives them
+	local bounds = { 0, 3000, 9000, 21000, 42000, 42999 }
+	return { factionID = id, reaction = reaction, currentStanding = rep,
+		currentReactionThreshold = bounds[reaction - 3], nextReactionThreshold = bounds[reaction - 2] }
 end }
 function UnitClass(u)
 	assert(u == "player", "UnitClass(" .. tostring(u) .. ")")

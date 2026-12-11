@@ -8,14 +8,15 @@ if not (UI and K and ns.Sets) then return end
 
 local ITEM_H, NOTE_H, SECTION_GAP = K.ITEM_H, K.NOTE_H, K.SECTION_GAP
 local Count = K.Count
-local CHARS_PER_LINE, LINE_H = 88, 15
+-- A set bonus starts where the pieces' icons do, and its row is as tall as its text plus this
+local TEXT_X, TEXT_PAD = 24, 8
 
--- A wrapped line of text; the renderer sizes it by its length
+-- A wrapped line of text; the renderer sizes it by its measured height
 local function CreateTextRow(parent, width)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetSize(width, NOTE_H)
 	f.text = K.Text(f, "GameFontHighlightSmall")
-	f.text:SetPoint("TOPLEFT", 14, -3)
+	f.text:SetPoint("TOPLEFT", TEXT_X, -3)
 	f.text:SetPoint("RIGHT", -10, 0)
 	f.text:SetWordWrap(true)
 	return f
@@ -27,9 +28,25 @@ K.RegisterKind("text", CreateTextRow, function(f, d)
 	K.SetTextColor(f.text, d.color or C.white)
 end)
 
+-- How tall a text row's text is, wrapped as its row wraps it: measured on a hidden line of the same
+-- font and width
+local measure
+local function TextHeight(ui, text)
+	if not measure then
+		measure = K.Text(ui.loot.content, "GameFontHighlightSmall")
+		measure:SetPoint("TOPLEFT", TEXT_X, 0)
+		measure:SetWordWrap(true)
+		measure:Hide()
+	end
+	measure:SetWidth(ui.contentWidth - TEXT_X - 10)
+	measure:SetText(text)
+	local h = measure:GetStringHeight()
+	return (type(h) == "number" and h > 0) and math.ceil(h) or 12
+end
+
 local function AddText(ui, text, color)
-	local lines = math.max(1, math.ceil(#text / CHARS_PER_LINE))
-	ui:AddEntry("text", lines * LINE_H + 7, { text = text, color = color, height = lines * LINE_H + 7 })
+	local height = TextHeight(ui, text) + TEXT_PAD
+	ui:AddEntry("text", height, { text = text, color = color, height = height })
 end
 
 ----------------------------------------------------------------------
@@ -220,9 +237,11 @@ function Sets.Render(ui, st)
 	ui:AddGap(SECTION_GAP)
 	if not ui:AddSection("set:" .. st.id .. ":pieces", "Pieces", Count(#st.pieces, "piece")) then
 		ui:AddGap(4)
+		-- a Classic set says so in the list and the header, not on every piece
+		local classic = AllClassic(st)
 		for _, id in ipairs(st.pieces) do
 			local source, from = PieceSource(id)
-			ui:AddEntry("item", ITEM_H, { itemID = id, source = source, from = from })
+			ui:AddEntry("item", ITEM_H, { itemID = id, source = source, from = from, classicPage = classic })
 		end
 	end
 end

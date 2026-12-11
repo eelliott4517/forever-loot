@@ -416,8 +416,12 @@ UI:ToggleFilter("hideClassic")
 for _, e in ipairs(Entries("item")) do
 	check(ns.Items[e.data.itemID][4] ~= 2, "Hide Classic leaves no Classic-only item: " .. e.data.itemID)
 end
-local notes = Entries("note")
-check(#notes > 0, "bosses left empty by the filter say so")
+-- (1.16.0: a boss left empty by the filter is dimmed, doesn't open, and its count says why)
+local empty = 0
+for _, e in ipairs(Entries("boss")) do
+	if e.data.empty and e.data.id == nil and e.data.tag:find("^0 of ") then empty = empty + 1 end
+end
+check(empty > 0 and #Entries("note") == 0, "bosses left empty by the filter say so")
 UI:ToggleFilter("hideClassic")
 MOCK.class = { "Warrior", "WARRIOR", 1 }
 
