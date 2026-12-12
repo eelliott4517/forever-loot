@@ -438,7 +438,7 @@ ns.Dungeons = {
 			{ name = "High Inquisitor Fairbanks", npc = { 4542 }, wing = "Cathedral", loot = { 19507, 19508, 19509 } },
 			{ name = "Scarlet Commander Mograine", npc = { 3976 }, wing = "Cathedral", loot = { 7724, 10330, 7726, 7723 } },
 			{ name = "High Inquisitor Whitemane", npc = { 3977 }, wing = "Cathedral", loot = { 7720, 7721, 7722, 8157, 7495 } },
-			{ name = "Scorn", npc = { 14693 }, wing = "Event bosses", tag = "Scourge Invasion event", loot = { 23169, 23170, 23168 } },
+			{ name = "Scorn", npc = { 14693 }, wing = "Graveyard", tag = "Scourge Invasion event", loot = { 23169, 23170, 23168 } },
 			{ name = "Trash & zone drops", trash = true, tag = "Any mob in the dungeon", loot = { 7728, 2262, 7729, 1992, 7754, 7760, 7755, 7727, 7759, 10328, 10332, 10331, 5819, 10329, 10333, 7761, 7752, 8226, 7786, 5756, 7736, 8225, 7787, 7753, 7730, 7758, 7757 } },
 		},
 		quests = {
@@ -640,7 +640,7 @@ ns.Dungeons = {
 			{ name = "Cho'Rush the Observer", npc = { 14324 }, wing = "North", loot = { 18490, 18484, 18485, 18483 } },
 			{ name = "King Gordok", npc = { 11501 }, wing = "North", loot = { 272022, 19258, 18780, 18526, 18522, 18523, 18525, 18527, 18524, 18521, 18520 } },
 			{ name = "Mizzle the Crafty", npc = { 14353 }, wing = "North", tag = "Tribute chest", loot = { 18495, 18532, 18500, 18529, 18499, 18537, 18531, 18534, 18482, 18478, 18476, 18480, 18481 }, pct = { [18476] = 1.5, [18478] = 3.2, [18480] = 2.4, [18481] = 2.9, [18482] = 1.8, [18495] = 1.1, [18499] = 2.4, [18500] = 3.1, [18529] = 2.4, [18531] = 1.8, [18532] = 2.1, [18534] = 1.6, [18537] = 1.1 } },
-			{ name = "Revanchion", npc = { 14690 }, wing = "Event bosses", tag = "Scourge Invasion event", loot = { 23127, 23128, 23129 } },
+			{ name = "Revanchion", npc = { 14690 }, wing = "West", tag = "Scourge Invasion event", loot = { 23127, 23128, 23129 } },
 			{ name = "Pimgib", npc = { 14349 }, wing = "East", loot = { 18354 } },
 			{ name = "Trash & zone drops", trash = true, tag = "Any mob in the dungeon", loot = { 18401, 18414, 18517, 18518, 18519, 18538, 18357, 18363, 18356, 18360, 18362, 18358, 18364, 18361, 18359, 18496, 18295, 18497, 18344, 18298, 18528, 18530, 18494, 18296, 18289, 18340, 18498, 18493, 18533, 18418, 18415, 18514, 18416, 18515, 18417, 18516, 18338, 18339, 18475, 18337, 18343, 18477, 18479 } },
 		},
@@ -718,7 +718,7 @@ ns.Dungeons = {
 			{ name = "Maleki the Pallid", npc = { 10438 }, wing = "Service Entrance", loot = { 18734, 16691, 18735, 13525, 13524, 13526, 13528, 18737, 13527, 12833, 13509 } },
 			{ name = "Ramstein the Gorger", npc = { 10439 }, wing = "Service Entrance", loot = { 13374, 13373, 18723, 16737, 13375, 13515, 13372 } },
 			{ name = "Baron Rivendare", npc = { 10440 }, wing = "Service Entrance", loot = { 272024, 13505, 13340, 13346, 16694, 16699, 16687, 22412, 13345, 22409, 16709, 16719, 13344, 22410, 16678, 16668, 13349, 13368, 13361, 22411, 16732, 16728, 22408 } },
-			{ name = "Balzaphon", npc = { 14684 }, wing = "Event bosses", tag = "Scourge Invasion event", loot = { 23125, 23126, 23124 } },
+			{ name = "Balzaphon", npc = { 14684 }, wing = "Service Entrance", tag = "Scourge Invasion event", loot = { 23125, 23126, 23124 } },
 			{ name = "Trash & zone drops", trash = true, tag = "Any mob in the dungeon", loot = { 276394, 276395, 276396, 276455, 276434, 276404, 276419, 276398, 276399, 276456, 276397, 276403, 14512, 13377, 18743, 17061, 18745, 16702, 16685, 16697, 18744, 18736, 16714, 18742, 16681, 16671, 16736, 16723, 18741, 22736 } },
 		},
 		quests = {

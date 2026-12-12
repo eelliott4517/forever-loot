@@ -92,7 +92,7 @@ SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dunge
              "nav-quests", "nav-filter",
              "look-wanted", "look-empty", "look-ranks", "look-classic-set",
              "use-todo-later", "use-quests-search", "use-wishlist-slots", "use-myclass-warrior", "use-prof-lw",
-             "use-prof-alchemy", "use-prof-filter"]
+             "use-prof-alchemy", "use-prof-filter", "wings-strat", "wings-sm"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -288,6 +288,8 @@ if SCENARIO == "raids-barrow" or SCENARIO:match("^pvp") or SCENARIO == "look-wan
 if SCENARIO == "pvp-rep" then MOCK.rep[890] = 10500 end
 if SCENARIO == "pvp-ranks" or SCENARIO == "look-ranks" then MOCK.pvpRank = 9 end
 if SCENARIO == "dungeons-new" then MOCK.level = 38 end
+if SCENARIO == "wings-strat" then MOCK.level = 58 end
+if SCENARIO == "wings-sm" then MOCK.level = 33 end
 if SCENARIO == "use-wishlist-slots" or SCENARIO == "use-myclass-warrior" then MOCK.classFile, MOCK.level = "WARRIOR", 58 end
 if SCENARIO == "use-prof-filter" then MOCK.classFile, MOCK.level = "MAGE", 60 end
 if SCENARIO == "use-prof-lw" then
@@ -363,6 +365,25 @@ elseif SCENARIO == "dungeons-bosses" or SCENARIO == "dungeons-item" then
 		local id = ItemNamed("Rockslicer")
 		HoverRow("item", function(r) return r.itemID == id end)
 	end
+elseif SCENARIO == "wings-strat" or SCENARIO == "wings-sm" then
+	-- a dungeon with wings is a page per wing: Stratholme Service Entrance with Baron Rivendare open,
+	-- or the Scarlet Monastery Library with its first boss open
+	local page
+	if SCENARIO == "wings-strat" then
+		page = ns.DungeonByKey.STRAT.pages[2]
+		UI:Select(page)
+		UI.sections["d:STRAT:b:Service Entrance:Baron Rivendare"] = true
+		UI:Refresh()
+		for _, e in ipairs(UI.entries) do
+			if e.data and e.data.id == "d:STRAT:b:Service Entrance:Baron Rivendare" then UI.loot:ScrollTo(e.y) end
+		end
+	else
+		page = ns.DungeonByKey.SM.pages[2]
+		UI:Select(page)
+		OpenFirstBoss(page)
+	end
+	UI.list:ScrollTo(0)
+	UI:ShowSelectedRow()
 elseif SCENARIO == "dungeons-bfd" then
 	-- every boss here has a journal portrait (the preview can't draw the ones the game draws from
 	-- a model), so it's the gallery's dungeon: the first boss open, the mouse over its first drop

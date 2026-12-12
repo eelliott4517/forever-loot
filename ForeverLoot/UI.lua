@@ -2248,7 +2248,8 @@ function UI:SetHeaderLink(entry)
 		if self.mode == "dungeons" or self.mode == "raids" then
 			local n = QuestCount(entry)
 			if n > 0 then
-				target, label, hint = { mode = "quests", entry = entry }, "Quests (" .. n .. ")", "Its quests, on the Quests tab."
+				target, label, hint = { mode = "quests", entry = entry.parent or entry }, "Quests (" .. n .. ")",
+					"Its quests, on the Quests tab."
 			end
 		elseif self.mode == "quests" then
 			local loot = entry.isRaid and "raids" or "dungeons"
@@ -2277,6 +2278,7 @@ end
 
 -- `at` is where to scroll the page to; without it, the page opens where it was left this session
 function UI:Select(entry, at)
+	if self:Mode().PageFor then entry = self:Mode().PageFor(entry) end
 	if not entry then return end
 	self:RememberScroll()
 	-- Picking an entry leaves the search results (which forget the groups that were open)
@@ -2432,7 +2434,8 @@ function UI:Show()
 		self:Refresh()
 	end
 	-- On the page of the dungeon you're in, with one of its bosses targeted: that boss open
-	if here and self.current == here and (self.mode == "dungeons" or self.mode == "raids") and not self:IsSearching()
+	if here and self.current and (self.current.parent or self.current) == here and (self.mode == "dungeons" or self.mode == "raids")
+		and not self:IsSearching()
 		and not self.jumping then
 		local boss = self:TargetedBoss(here)
 		if boss then self:Jump(self:BossTarget(here, boss), true) end
@@ -2667,6 +2670,14 @@ function UI:Jump(target, noBack)
 		wipe(self.searchSections)
 	end
 	self:SetMode(target.mode, true)
+	-- a dungeon with wing pages: the wing the target is in (its boss's), else Select's pick
+	local PageFor = self:Mode().PageFor
+	if PageFor then
+		local t = {}
+		for k, v in pairs(target) do t[k] = v end
+		t.entry = PageFor(target.entry, target.wing)
+		target = t
+	end
 	local want, path = nil, {}
 	if target.id then
 		want, path = { id = target.id }, { target.id }
@@ -2770,7 +2781,7 @@ function UI:SourceTarget(s, itemID)
 	else
 		local d, b = s.instance, s.boss
 		local function Mine(h) return h ~= nil and h.kind == "boss" and h.data.name == b.name end
-		t.entry, t.row, t.prefer, t.header = d, IsItem, Mine, Mine
+		t.entry, t.row, t.prefer, t.header, t.wing = d, IsItem, Mine, Mine, b.wing
 		t.label = (s.kind == "boss" and b.name) or (s.kind == "trash" and (d.name .. " (trash)")) or d.name
 	end
 	return t
@@ -2882,7 +2893,7 @@ function UI:TargetedBoss(here)
 end
 
 function UI:BossTarget(d, boss)
-	return { mode = d.isRaid and "raids" or "dungeons", entry = d, label = boss.name,
+	return { mode = d.isRaid and "raids" or "dungeons", entry = d, wing = boss.wing, label = boss.name,
 		header = function(e) return e.kind == "boss" and e.data.name == boss.name end }
 end
 
@@ -2898,36 +2909,64 @@ local function IsItemWord(word)
 	return itemWords[word] == true
 end
 
--- The one dungeon or raid some words name: its short name ("brd"), its name or another name of it,
--- or the start of one of those ("strat", "blackrock dep"). Nil for none, or several.
+-- The one dungeon, wing or raid some words name: its short name ("brd", "lbrs"), its name or another
+-- name of it, or the start of one of those ("strat", "blackrock dep", "dire maul e"). A name that fits
+-- a dungeon's wing and the dungeon is the wing; one that fits several wings of a dungeon is the
+-- dungeon. Nil for none, or several.
 function UI:InstanceNamed(text)
 	local key = ns.Normalize(text)
 	if key == "" then return nil end
 	local loose = #key >= 4 and not IsItemWord(Simplify(text):match("^%s*(.-)%s*$"))
-	local found
+	local exact, starts = {}, {}
+	local function Try(place, short, names)
+		local hit
+		for _, name in ipairs(names) do
+			local n = ns.Normalize(name)
+			if n == key then hit = "exact" elseif not hit and loose and n:sub(1, #key) == key then hit = "starts" end
+		end
+		if short and short:lower() == key then hit = "exact" end
+		if hit == "exact" then exact[#exact + 1] = place elseif hit then starts[#starts + 1] = place end
+	end
 	for _, list in ipairs({ ns.Dungeons, ns.Raids or {} }) do
 		for _, d in ipairs(list) do
-			local hit = d.key:lower() == key or ns.DungeonByName[key] == d
-			if not hit and loose then
-				local names = { d.name }
-				for _, a in ipairs(d.aliases or {}) do names[#names + 1] = a end
-				for _, name in ipairs(names) do
-					if ns.Normalize(name):sub(1, #key) == key then hit = true end
-				end
-			end
-			if hit then
-				if found and found ~= d then return nil end
-				found = d
+			local names = { d.name }
+			for _, a in ipairs(d.aliases or {}) do names[#names + 1] = a end
+			Try(d, d.key, names)
+			for _, page in ipairs(d.pages or {}) do
+				local pageNames = { page.name }
+				for _, a in ipairs(page.aliases) do pageNames[#pageNames + 1] = a end
+				Try(page, nil, pageNames)
 			end
 		end
+	end
+	local hits = #exact > 0 and exact or starts
+	if #hits == 0 then return nil end
+	-- one wing, maybe with its dungeon: the wing
+	local wings = {}
+	for _, h in ipairs(hits) do if h.parent then wings[#wings + 1] = h end end
+	if #wings == 1 then
+		for _, h in ipairs(hits) do
+			if h ~= wings[1] and h ~= wings[1].parent then return nil end
+		end
+		return wings[1]
+	end
+	-- else everything named is one dungeon (or its wings), or it's no one place
+	local found
+	for _, h in ipairs(hits) do
+		local d = h.parent or h
+		if found and found ~= d then return nil end
+		found = d
 	end
 	return found
 end
 
--- Opens a dungeon or raid: on the Quests tab when that's open, else on its loot tab
+-- Opens a dungeon, wing or raid: on the Quests tab when that's open (a wing's dungeon there), else
+-- on its loot tab
 function UI:OpenInstance(d)
-	local mode = (self.mode == "quests" and self.modes.quests) and "quests" or (d.isRaid and "raids" or "dungeons")
-	return self:Jump({ mode = mode, entry = d })
+	if self.mode == "quests" and self.modes.quests then
+		return self:Jump({ mode = "quests", entry = d.parent or d })
+	end
+	return self:Jump({ mode = d.isRaid and "raids" or "dungeons", entry = d })
 end
 
 -- The words a dungeon or raid answers to in a search: its names, and with a boss that boss's wing
@@ -2938,7 +2977,10 @@ function K.PlaceWords(d, boss)
 	local words = placeWords[key]
 	if words then return words end
 	local parts = { d.key, d.name }
-	for _, a in ipairs(d.aliases or {}) do parts[#parts + 1] = a end
+	-- a boss on a wing page answers to that wing's names (not another wing's: "lbrs" isn't Rend)
+	local page = boss and ns.WingPageOf(d, boss.wing)
+	for _, a in ipairs(page and page.aliases or d.aliases or {}) do parts[#parts + 1] = a end
+	if page then parts[#parts + 1] = page.name end
 	if boss then
 		if boss.wing then parts[#parts + 1] = boss.wing end
 		if not (boss.trash or boss.unconfirmed) then parts[#parts + 1] = boss.name end
@@ -2951,17 +2993,59 @@ end
 ----------------------------------------------------------------------
 -- The Dungeons and Raids tabs: one view over ns.Dungeons and ns.Raids
 ----------------------------------------------------------------------
+local function ByLevel(a, b)
+	if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
+	if a.maxLevel ~= b.maxLevel then return a.maxLevel < b.maxLevel end
+	return a.name < b.name
+end
+
+-- Every dungeon, whole (the Quests tab, the wishlist)
 local function SortedDungeons()
 	local list = {}
 	for _, d in ipairs(ns.Dungeons) do list[#list + 1] = d end
-	table.sort(list, function(a, b)
-		if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
-		if a.maxLevel ~= b.maxLevel then return a.maxLevel < b.maxLevel end
-		return a.name < b.name
-	end)
+	table.sort(list, ByLevel)
 	return list
 end
 K.SortedDungeons = SortedDungeons
+
+-- The Dungeons tab's pages: each dungeon, a dungeon with wing pages as its wings, by level.
+-- `whole` adds those dungeons themselves too, for the search's group of what drops in any wing.
+local function DungeonPages(whole)
+	local list = {}
+	for _, d in ipairs(ns.Dungeons) do
+		if d.pages then
+			for _, page in ipairs(d.pages) do list[#list + 1] = page end
+			if whole then list[#list + 1] = d end
+		else
+			list[#list + 1] = d
+		end
+	end
+	table.sort(list, ByLevel)
+	return list
+end
+K.DungeonPages = DungeonPages
+
+-- The Dungeons tab's page for `d`: the dungeon, or for one with wing pages the page of `wing` (a
+-- boss's), else the wing you're in, else the one you last had open, else the one for your level
+local lastPageOf = {}
+local function PageFor(d, wing)
+	if not d then return nil end
+	if d.wing and (not wing or wing == d.wing) then return d end
+	d = d.parent or d
+	if not d.pages then return d end
+	local page = ns.WingPageOf(d, wing) or ns.WingPageOf(d, ns.WingHere(d)) or lastPageOf[d]
+	if page then return page end
+	local saved = ns.PageByID[ns.db.lastDungeon or ""]
+	if saved and saved.parent == d then return saved end
+	local level, gap = UnitLevel("player") or 1, nil
+	for _, p in ipairs(d.pages) do
+		local off = math.abs(level - (p.minLevel + p.maxLevel) / 2)
+		if level < p.minLevel or level > p.maxLevel then off = off + 100 end
+		if not gap or off < gap then page, gap = p, off end
+	end
+	return page
+end
+K.PageFor = PageFor
 
 -- Raids keep their Data.lua order: Forever's own first, then the Classic ones by release
 local function SortedRaids()
@@ -3501,37 +3585,45 @@ local function InstanceMode(cfg)
 		filters = true,
 	}
 	local Sorted = cfg.sorted
+	-- the list's entries (a dungeon's wing pages in its place), and what the search groups by
+	local Pages = cfg.pages or Sorted
+	local SearchPlaces = cfg.searchPlaces or Sorted
 
 	local function Mine(d)
 		return d ~= nil and (d.isRaid or false) == cfg.raids
 	end
 
 	function M.Entries()
-		return Sorted()
+		return Pages()
 	end
+
+	-- the entry that shows an instance (for a dungeon with wing pages, one of its wings; `wing` picks it)
+	M.PageFor = cfg.pageFor or function(d) return d end
 
 	M.RowInfo = cfg.rowInfo
 	M.RowSub = cfg.rowSub
 
 	function M.Default()
 		local here = ns.CurrentDungeon()
-		if Mine(here) then return here end
-		local last = ns.db[cfg.remember] and ns.DungeonByKey[ns.db[cfg.remember]]
-		if Mine(last) then return last end
+		if Mine(here) then return M.PageFor(here) end
+		local saved = ns.db[cfg.remember]
+		local last = saved and (ns.PageByID[saved] or ns.DungeonByKey[saved])
+		if Mine(last) then return M.PageFor(last) end
 		-- else the one at your level whose middle level is nearest yours
 		local level = UnitLevel("player") or 1
 		local best, gap
-		for _, d in ipairs(Sorted()) do
+		for _, d in ipairs(Pages()) do
 			if level >= d.minLevel and level <= d.maxLevel then
 				local off = math.abs(level - (d.minLevel + d.maxLevel) / 2)
 				if not gap or off < gap then best, gap = d, off end
 			end
 		end
-		return best or Sorted()[1]
+		return best or Pages()[1]
 	end
 
 	function M.Remember(d)
-		ns.db[cfg.remember] = d.key
+		ns.db[cfg.remember] = d.id or d.key
+		if cfg.remembered then cfg.remembered(d) end
 	end
 
 	-- Its name, levels, size and where it is; its own note if it has one
@@ -3637,8 +3729,12 @@ local function InstanceMode(cfg)
 		end
 
 		local collapsed = false
+		-- a wing page is one wing: no wing headers on it
+		local onePage = d.wing ~= nil
 		for _, boss in ipairs(d.bosses) do
-			if boss.wing and boss.wing ~= lastWing then
+			if onePage then
+				-- its bosses, then the dungeon's trash, as on a dungeon without wings
+			elseif boss.wing and boss.wing ~= lastWing then
 				collapsed = AddWing(boss.wing, d.wings and d.wings[boss.wing])
 				lastWing = boss.wing
 			elseif not boss.wing and lastWing and (boss.trash or boss.unconfirmed) then
@@ -3657,7 +3753,12 @@ local function InstanceMode(cfg)
 			end
 		end
 
-		-- Bosses we only know about from your own kills
+		-- Bosses we only know about from your own kills (on a wing page, the other wings' bosses aren't)
+		if onePage then
+			for _, boss in ipairs(d.parent.bosses) do
+				for _, k in ipairs(ns.Learn.KeysForBoss(boss)) do usedKeys[k] = true end
+			end
+		end
 		local byDungeon = ns.db.learned[d.key]
 		if byDungeon then
 			local extra = {}
@@ -3717,11 +3818,16 @@ local function InstanceMode(cfg)
 
 	-- Every matching drop, grouped by instance in list order and by boss order within one.
 	-- Mirrors Render, so items you recorded yourself are found too. The instance's names, and the
-	-- boss's name and wing, count as the item's words too ("vancleef", "strat").
+	-- boss's name and wing, count as the item's words too ("vancleef", "strat"). A dungeon with wing
+	-- pages is a group per wing (its bosses' drops) and one of its own (trash, quest rewards, your
+	-- recorded drops), so nothing is listed twice.
 	function M.Find(filter)
 		local terms = K.ParseQuery(filter.text)
 		local groups, total = {}, 0
-		for _, d in ipairs(Sorted()) do
+		for _, group in ipairs(SearchPlaces()) do
+			local d = group.parent or group
+			local wingOnly = group.wing
+			local whole = not wingOnly and group.pages ~= nil
 			local rows = {}
 			local function Add(itemID, source, from, wing, learnedCount, pct, hint, place, words)
 				local extra = (learnedCount and " seen " or "") .. (ns.Wishlist.IsWanted(itemID) and " wanted wishlist " or "") .. words
@@ -3735,28 +3841,34 @@ local function InstanceMode(cfg)
 			for _, boss in ipairs(d.bosses) do
 				local keys = ns.Learn.KeysForBoss(boss)
 				for _, k in ipairs(keys) do usedKeys[k] = true end
-				local where = d.name .. (boss.wing and (" (" .. boss.wing .. ")") or "")
-				local source, from
-				if boss.trash then
-					source, from = "Trash mobs", "Drops from trash in " .. where .. "."
-				elseif boss.unconfirmed then
-					source, from = "Boss unconfirmed", "Found in " .. where .. "."
-				else
-					source, from = boss.name, "Drops from " .. boss.name .. " in " .. where .. "."
-				end
-				local place, words = { instance = d, boss = boss.name }, K.PlaceWords(d, boss)
-				for _, itemID in ipairs(boss.loot) do
-					Add(itemID, source, from, boss.wing, nil, boss.pct and boss.pct[itemID], boss.hints and boss.hints[itemID], place, words)
-				end
-				if not (boss.trash or boss.unconfirmed) then
-					local known = {}
-					for _, itemID in ipairs(boss.loot) do known[itemID] = true end
-					local learned, counts = LearnedFor(d, keys, known)
-					for _, itemID in ipairs(learned) do Add(itemID, source, from, boss.wing, counts[itemID], nil, nil, place, words) end
+			end
+			for _, boss in ipairs(d.bosses) do
+				local mine = (wingOnly and boss.wing == wingOnly) or (whole and not boss.wing) or (not wingOnly and not whole)
+				if mine then
+					local keys = ns.Learn.KeysForBoss(boss)
+					local where = ns.WingName(d, boss.wing) or (d.name .. (boss.wing and (" (" .. boss.wing .. ")") or ""))
+					local source, from
+					if boss.trash then
+						source, from = "Trash mobs", "Drops from trash in " .. where .. "."
+					elseif boss.unconfirmed then
+						source, from = "Boss unconfirmed", "Found in " .. where .. "."
+					else
+						source, from = boss.name, "Drops from " .. boss.name .. " in " .. where .. "."
+					end
+					local place, words = { instance = d, boss = boss.name }, K.PlaceWords(d, boss)
+					for _, itemID in ipairs(boss.loot) do
+						Add(itemID, source, from, boss.wing, nil, boss.pct and boss.pct[itemID], boss.hints and boss.hints[itemID], place, words)
+					end
+					if not (boss.trash or boss.unconfirmed) then
+						local known = {}
+						for _, itemID in ipairs(boss.loot) do known[itemID] = true end
+						local learned, counts = LearnedFor(d, keys, known)
+						for _, itemID in ipairs(learned) do Add(itemID, source, from, boss.wing, counts[itemID], nil, nil, place, words) end
+					end
 				end
 			end
 
-			local byDungeon = ns.db.learned[d.key]
+			local byDungeon = not wingOnly and ns.db.learned[d.key]
 			if byDungeon then
 				local extra = {}
 				for key, bucket in pairs(byDungeon) do
@@ -3774,7 +3886,7 @@ local function InstanceMode(cfg)
 			end
 
 			-- Quest rewards, in a Quests section after the bosses
-			for _, q in ipairs(d.quests or {}) do
+			for _, q in ipairs(not wingOnly and d.quests or {}) do
 				if ns.QuestOpenToMe(q) then
 					local from = "Reward from the quest " .. q.name .. " (" .. d.name .. ")."
 					local place, words = { instance = d, quest = q }, K.PlaceWords(d)
@@ -3784,7 +3896,7 @@ local function InstanceMode(cfg)
 			end
 
 			if #rows > 0 then
-				groups[#groups + 1] = { entry = d, rows = rows }
+				groups[#groups + 1] = { entry = group, rows = rows }
 				total = total + #rows
 			end
 		end
@@ -3805,10 +3917,12 @@ local function InstanceMode(cfg)
 		end
 		for _, run in ipairs(runs) do
 			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
-			local levels = run.wing and d.wings and d.wings[run.wing]
+			local levels = run.wing and not d.wing and d.wings and d.wings[run.wing]
 			local right = Count(#run.rows, "item") .. "   ·   " ..
 				(levels and ("Levels " .. levels[1] .. "-" .. levels[2]) or LevelText(d))
-			if not ui:AddSection("s:d:" .. d.key .. ":" .. (run.wing or ""), run.wing and (d.name .. ": " .. run.wing) or d.name, right) then
+			local title = d.name
+			if run.wing and not d.wing then title = d.name .. ": " .. run.wing end
+			if not ui:AddSection("s:d:" .. d.key .. ":" .. (run.wing or ""), title, right) then
 				for _, r in ipairs(run.rows) do ui:AddEntry("item", ITEM_H, r) end
 			end
 		end
@@ -3831,6 +3945,10 @@ local Dungeons = InstanceMode({
 		"Try a slot like gloves or ring, a type like dagger or plate, or a stat like agility.",
 	},
 	sorted = SortedDungeons,
+	pages = DungeonPages,
+	searchPlaces = function() return DungeonPages(true) end,
+	pageFor = PageFor,
+	remembered = function(d) if d.parent then lastPageOf[d.parent] = d end end,
 	-- name, levels (colored by how hard the dungeon is for you, as quests are), tag, and
 	-- whether it's at your level
 	rowInfo = function(d)

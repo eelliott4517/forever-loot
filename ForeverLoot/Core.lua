@@ -80,9 +80,72 @@ local function IndexInstance(d)
 	end
 end
 
+----------------------------------------------------------------------
+-- Wing pages. A dungeon whose wings are runs of their own (Scarlet Monastery, Dire Maul,
+-- Stratholme, Blackrock Spire) is a page per wing on the Dungeons tab, listed by the wing's levels.
+-- A page reads like a dungeon of its own: its name, levels and bosses, plus the dungeon's trash,
+-- quests and your own recorded drops. Everything else (key, location, art, quests) is the dungeon's,
+-- so your loot, kills and section states stay filed under the dungeon. Raids keep one page.
+----------------------------------------------------------------------
+-- Names a wing goes by when "<dungeon> <wing>" isn't it, and other names and short names it answers to
+local WING_NAMES = {
+	BRS = { ["Lower Spire"] = "Lower Blackrock Spire", ["Upper Spire"] = "Upper Blackrock Spire" },
+}
+local WING_ALIASES = {
+	SM = { Graveyard = { "SMGY", "SM Graveyard" }, Library = { "SMLib", "SM Library" }, Armory = { "SMArm", "SM Armory" },
+		Cathedral = { "SMCath", "SM Cathedral" } },
+	DIRE = { East = { "DME", "DM East" }, West = { "DMW", "DM West" }, North = { "DMN", "DM North" } },
+	STRAT = { ["Main Gate"] = { "Strat Live", "Stratholme Live" }, ["Service Entrance"] = { "Strat UD", "Stratholme Undead" } },
+	BRS = { ["Lower Spire"] = { "LBRS" }, ["Upper Spire"] = { "UBRS" } },
+}
+ns.PageByID = {}
+
+local function BuildWingPages(d)
+	local order, seen = {}, {}
+	for _, b in ipairs(d.bosses) do
+		if b.wing and not seen[b.wing] then
+			seen[b.wing] = true
+			order[#order + 1] = b.wing
+		end
+	end
+	if #order < 2 then return end
+	d.pages = {}
+	for _, wing in ipairs(order) do
+		local levels = d.wings and d.wings[wing] or { d.minLevel, d.maxLevel }
+		local page = {
+			parent = d, wing = wing, id = d.key .. ":" .. wing,
+			name = (WING_NAMES[d.key] and WING_NAMES[d.key][wing]) or (d.name .. " " .. wing),
+			aliases = WING_ALIASES[d.key] and WING_ALIASES[d.key][wing] or {},
+			minLevel = levels[1], maxLevel = levels[2], bosses = {},
+		}
+		-- its own bosses, and what drops anywhere in the dungeon (trash), in the dungeon's order
+		for _, b in ipairs(d.bosses) do
+			if b.wing == wing or not b.wing then page.bosses[#page.bosses + 1] = b end
+		end
+		d.pages[#d.pages + 1] = setmetatable(page, { __index = d })
+		ns.PageByID[page.id] = d.pages[#d.pages]
+	end
+end
+
+-- The wing page a dungeon's boss is on; nil for a dungeon with one page, or a boss of no one wing
+function ns.WingPageOf(d, wing)
+	for _, page in ipairs(d and wing and d.pages or {}) do
+		if page.wing == wing then return page end
+	end
+end
+
+-- What a place in a dungeon is called: its wing page's name ("Dire Maul East"), else nil
+function ns.WingName(d, wing)
+	local page = ns.WingPageOf(d, wing)
+	return page and page.name
+end
+
 -- Raids share the dungeon lookups, so your own loot and "open where you are" work in both
 local function BuildIndexes()
-	for _, d in ipairs(ns.Dungeons) do IndexInstance(d) end
+	for _, d in ipairs(ns.Dungeons) do
+		IndexInstance(d)
+		BuildWingPages(d)
+	end
 	for _, r in ipairs(ns.Raids or {}) do
 		r.isRaid = true
 		IndexInstance(r)
@@ -583,6 +646,23 @@ function ns.CurrentDungeon()
 	if instanceType ~= "party" and instanceType ~= "raid" then return end
 	return ns.DungeonByMap[instanceID] or ns.DungeonByName[ns.Normalize(name)]
 end
+
+-- The wing you're in, in a dungeon with wing pages: the wing of the last of its bosses you targeted,
+-- moused over or killed since you came in (Learn.lua tells it). The game names the dungeon, not the wing.
+local wingHere
+function ns.NoteWing(boss)
+	local d = boss and boss.dungeon
+	if d and d.pages and boss.wing and ns.CurrentDungeon() == d then wingHere = { dungeon = d, wing = boss.wing } end
+end
+
+function ns.WingHere(d)
+	if wingHere and wingHere.dungeon == d and ns.CurrentDungeon() == d then return wingHere.wing end
+end
+
+-- any loading screen is a new visit
+local entering = CreateFrame("Frame")
+entering:RegisterEvent("PLAYER_ENTERING_WORLD")
+entering:SetScript("OnEvent", function() wingHere = nil end)
 
 ----------------------------------------------------------------------
 -- Saved variables

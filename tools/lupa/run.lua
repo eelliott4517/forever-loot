@@ -124,7 +124,7 @@ check(UI.frame:IsShown() and UI.mode == "dungeons", "/fl opens the Dungeons tab"
 -- (at 25: Shadowfang Keep, 22-30, is the one whose middle level is nearest)
 check(UI.current and UI.current.key == "SFK", "opens on the dungeon at your level nearest its middle", UI.current and UI.current.key)
 UI:Select(ns.DungeonByKey.RFC)
-check(#listRows() == #ns.Dungeons, "list shows every dungeon", #listRows())
+check(#listRows() == #ns.UIKit.DungeonPages(), "list shows every dungeon, or each of its wings", #listRows())
 check(UI.header.wowhead == nil and not UI.header.clear:IsShown(), "no Wowhead button, and no Clear search outside a search")
 check(#entries("item") == 0 and #entries("boss") == #UI.current.bosses, "RFC lists its bosses, collapsed", #entries("item"))
 openAll()
@@ -227,13 +227,22 @@ UI:ClearSearch()
 local function sectionWidget(text)
 	for _, w in ipairs(painted("wing")) do if w.text:GetText() == text then return w end end
 end
-UI:Select(ns.DungeonByKey.SM)
-check(#entries("boss") == 0 and #entries("wing") >= 5, "Scarlet Monastery's wings start collapsed", #entries("boss"))
-sectionWidget("Graveyard"):Click()
+-- Scarlet Monastery is a page per wing: each lists its own bosses and the dungeon's trash, collapsed,
+-- with no wing headers (the one section left is its quests)
+local smDungeon = ns.DungeonByKey.SM
+UI:Select(smDungeon.pages[1])
 local graveyard = 0
-for _, b in ipairs(ns.DungeonByKey.SM.bosses) do if b.wing == "Graveyard" then graveyard = graveyard + 1 end end
-check(#entries("boss") == graveyard, "clicking Graveyard shows its bosses", #entries("boss") .. " vs " .. graveyard)
-for _, d in ipairs(ns.Dungeons) do UI:Select(d); openAll(true) end
+for _, b in ipairs(smDungeon.bosses) do if b.wing == "Graveyard" or b.trash then graveyard = graveyard + 1 end end
+check(UI.current.name == "Scarlet Monastery Graveyard" and #entries("boss") == graveyard and #entries("item") == 0,
+	"Scarlet Monastery Graveyard lists its own bosses and the trash, collapsed", #entries("boss") .. " vs " .. graveyard)
+check(#entries("wing") == 1 and entries("wing")[1].data.id == "d:SM:quests", "a wing page has no wing headers, only its quests")
+check(UI.header.meta:GetText():find("Levels 26-36", 1, true) and UI.header.link:IsShown(),
+	"its header has the wing's levels and the link to the dungeon's quests", UI.header.meta:GetText())
+UI.header.link:Click()
+check(UI.mode == "quests" and UI.current == smDungeon, "the link opens Scarlet Monastery on the Quests tab")
+UI:GoBack()
+check(UI.mode == "dungeons" and UI.current == smDungeon.pages[1], "Back returns to the Graveyard")
+for _, d in ipairs(ns.UIKit.DungeonPages()) do UI:Select(d); openAll(true) end
 check(true, "every dungeon view renders, every section open")
 wipe(UI.sections)   -- back to everything collapsed
 
@@ -1550,12 +1559,13 @@ tab("dungeons"):Click()
 ---------------------------------------------------------------- 1.7.0: everything starts collapsed
 -- Bosses are section headers now: a click opens one to its drops, a right-click gives its
 -- Wowhead link, and shift-click opens every section, the bosses inside wings too
-tab("dungeons"):Click()
+-- (Naxxramas's quarters: the dungeons with wings are a page per wing since 1.17)
+tab("raids"):Click()
 UI:ClearSearch()
 wipe(UI.sections)
-local sm = ns.DungeonByKey.SM
+local sm = ns.DungeonByKey.NAXX
 UI:Select(sm)
-check(#entries("boss") == 0 and #entries("item") == 0 and #entries("wing") >= 4, "Scarlet Monastery shows only its closed wings")
+check(#entries("boss") == 0 and #entries("item") == 0 and #entries("wing") >= 4, "Naxxramas shows only its closed quarters")
 local wing = painted("wing")[1]
 MOCK.shift = true
 wing:Click()
@@ -2698,7 +2708,7 @@ check(#entries("item") == #vancleef.loot and all, "\"vancleef\" lists his drops"
 search("strat")
 local strat = true
 for _, g in ipairs(UI.searchGroups) do if g.entry.key ~= "STRAT" then strat = false end end
-check(#UI.searchGroups == 1 and strat, "\"strat\" lists Stratholme's", #UI.searchGroups)
+check(#UI.searchGroups == 3 and strat, "\"strat\" lists Stratholme's: each wing's, and what drops in either", #UI.searchGroups)
 
 -- a search result goes to where it comes from: its boss opened, the row in view and lit
 search("vancleef")
@@ -2855,10 +2865,23 @@ for _, lr in ipairs(listRows()) do if lr.isSelected then sel = lr end end
 local top = UI.list:GetVerticalScroll()
 check(UI.current == ns.DungeonByKey.SCHOLO and not UI:IsSearching() and sel and sel.listY >= top and sel.listY + sel:GetHeight() <= top + 400,
 	"/fl scholomance opens it, its row scrolled into view", top)
-for _, lr in ipairs(listRows()) do if lr.entry == ns.DungeonByKey.ST then lr:Click() end end
-check(UI.current == ns.DungeonByKey.ST and top > 0 and UI.list:GetVerticalScroll() == top, "clicking a row in view leaves the list alone")
+-- (another row wholly in view)
+local other
+for _, lr in ipairs(listRows()) do
+	if not other and lr ~= sel and lr.listY >= top and lr.listY + lr:GetHeight() <= top + 400 then other = lr end
+end
+other:Click()
+check(UI.current == other.entry and top > 0 and UI.list:GetVerticalScroll() == top, "clicking a row in view leaves the list alone")
 SlashCmdList.FOREVERLOOT("strat")
-check(UI.current == ns.DungeonByKey.STRAT and not UI:IsSearching(), "/fl strat opens Stratholme")
+check(UI.current.parent == ns.DungeonByKey.STRAT and not UI:IsSearching(), "/fl strat opens Stratholme, on one of its wings")
+SlashCmdList.FOREVERLOOT("ubrs")
+check(UI.current == ns.DungeonByKey.BRS.pages[2] and not UI:IsSearching(), "/fl ubrs opens Upper Blackrock Spire")
+SlashCmdList.FOREVERLOOT("lower blackrock spire")
+check(UI.current == ns.DungeonByKey.BRS.pages[1], "/fl lower blackrock spire opens Lower Blackrock Spire")
+SlashCmdList.FOREVERLOOT("dire maul w")
+check(UI.current == ns.DungeonByKey.DIRE.pages[2], "/fl dire maul w opens Dire Maul West")
+SlashCmdList.FOREVERLOOT("scarlet monastery")
+check(UI.current.parent == ns.DungeonByKey.SM, "/fl scarlet monastery opens it, on one of its wings")
 SlashCmdList.FOREVERLOOT("shadow")
 check(UI:IsSearching() and UI.filter.text == "shadow", "/fl shadow is still a search (item names have the word)")
 SlashCmdList.FOREVERLOOT("black")
@@ -3540,6 +3563,129 @@ check(dropMat and K.MaterialSource(dropMat) == s.boss.name .. ", " .. s.instance
 for k, v in pairs(saved.filters) do ns.char.filters[k] = v end
 MOCK.level, MOCK.classFile, MOCK.faction = saved.level, saved.class, saved.faction
 wipe(UI.sections)
+tab("dungeons"):Click()
+end)()
+
+---------------------------------------------------------------- 1.17.0: a page per wing
+-- Scarlet Monastery, Dire Maul, Stratholme and Blackrock Spire are a page per wing on the Dungeons
+-- tab; jumps land on the boss's wing, and inside one the window opens on the wing you're in
+;(function()
+wipeFilters()
+wipe(UI.sections)
+wipe(UI.backStack)
+local level = MOCK.level
+MOCK.level = 40
+local OUTSIDE = { "Elwynn Forest", "none", 0, "", 0, 0, false, 0 }
+local sm, strat, brs = ns.DungeonByKey.SM, ns.DungeonByKey.STRAT, ns.DungeonByKey.BRS
+SlashCmdList.FOREVERLOOT("dungeons")
+UI:ClearSearch()
+UI.loot._h, UI.list._h = 422, 400
+local function hover(w)
+	w:GetScript("OnEnter")(w)
+	local text = MOCK.TooltipText()
+	w:GetScript("OnLeave")(w)
+	return text
+end
+
+-- the list names each wing, and lists it by its own levels
+local names, at = {}, {}
+for i, lr in ipairs(listRows()) do
+	names[#names + 1] = lr.name:GetText()
+	at[lr.entry] = i
+end
+local joined = "|" .. table.concat(names, "|") .. "|"
+check(joined:find("|Scarlet Monastery Graveyard|", 1, true) and joined:find("|Dire Maul North|", 1, true)
+	and joined:find("|Stratholme Service Entrance|", 1, true) and joined:find("|Upper Blackrock Spire|", 1, true)
+	and not joined:find("|Scarlet Monastery|", 1, true) and not joined:find("|Blackrock Spire|", 1, true),
+	"the list has a row per wing, by the wing's name", joined)
+check(at[sm.pages[1]] < at[sm.pages[2]] and at[sm.pages[3]] < at[sm.pages[4]] and at[brs.pages[1]] < at[brs.pages[2]],
+	"wings are listed by their levels")
+
+-- an item of Baron Rivendare's opens on Stratholme Service Entrance, his section open
+local baron
+for _, b in ipairs(strat.bosses) do if b.name == "Baron Rivendare" then baron = b end end
+local baronItem
+for _, id in ipairs(baron.loot) do
+	if not baronItem and #ns.SourcesOf(id) == 1 and ns.Items[id] then baronItem = id end
+end
+UI:Select(sm.pages[1])
+UI:Reveal(baronItem)
+check(UI.current == strat.pages[2] and UI.sections["d:STRAT:b:Service Entrance:Baron Rivendare"],
+	"an item of Baron Rivendare's opens on Stratholme Service Entrance, his section open", UI.current and UI.current.name)
+UI:GoBack()
+check(UI.current == sm.pages[1], "and Back returns to the Graveyard")
+
+-- searching for it: one group, named for the wing, and its source names the wing
+search(ns.Items[baronItem][1])
+local mine
+for _, g in ipairs(UI.searchGroups) do
+	for _, r in ipairs(g.rows) do if r.itemID == baronItem then mine = { g = g, r = r } end end
+end
+check(mine and mine.g.entry == strat.pages[2] and mine.r.from:find("in Stratholme Service Entrance.", 1, true),
+	"its search result is under Stratholme Service Entrance, and says so", mine and mine.r.from)
+local header
+for _, e in ipairs(entries("wing")) do if e.data.text == "Stratholme Service Entrance" then header = e end end
+check(header and header.data.right:find("Levels", 1, true), "the result group is headed by the wing's name and levels")
+local w
+for _, x in ipairs(painted("item")) do if x.itemID == baronItem then w = x end end
+check(w and hover(w):find("Stratholme Service Entrance", 1, true), "its tooltip names the wing it drops in")
+UI:ClearSearch()
+
+-- what drops in any wing is one group of the dungeon's own, under the dungeon's name
+local trash
+for _, b in ipairs(sm.bosses) do if b.trash then trash = b end end
+local trashItem
+for _, id in ipairs(trash.loot) do
+	if not trashItem and #ns.SourcesOf(id) == 1 and ns.Items[id] then trashItem = id end
+end
+search(ns.Items[trashItem][1])
+local trashGroup
+for _, g in ipairs(UI.searchGroups) do
+	for _, r in ipairs(g.rows) do if r.itemID == trashItem then trashGroup = g end end
+end
+check(trashGroup and trashGroup.entry == sm, "Scarlet Monastery's trash is found once, in the dungeon's own group")
+UI:ClearSearch()
+
+-- the dungeon opens on the wing you last had open
+UI:Select(sm.pages[2])
+UI:Select(ns.DungeonByKey.RFC)
+UI:OpenInstance(sm)
+check(UI.current == sm.pages[2], "Scarlet Monastery opens on the wing you last had open (the Library)", UI.current.name)
+-- the Quests tab's Loot link too
+tab("quests"):Click()
+UI:Select(sm)
+check(UI.header.link:IsShown(), "the Quests tab has the dungeon whole, with its Loot link")
+UI.header.link:Click()
+check(UI.mode == "dungeons" and UI.current == sm.pages[2], "which opens the wing you last had open")
+wipe(UI.backStack)
+
+-- inside, the window opens on the wing of the boss you last targeted or moused over
+UI:Hide()
+MOCK.instance, UI.lastAutoDungeon = { "Scarlet Monastery", "party", 1, "", 5, 0, false, 189 }, nil
+MOCK.Fire("PLAYER_ENTERING_WORLD")
+MOCK.units.mouseover = { guid = "Creature-0-1-2-3-3975-00004A1B2C", name = "Herod", level = 40 }
+MOCK.Fire("UPDATE_MOUSEOVER_UNIT")
+MOCK.units.mouseover = nil
+UI:Show()
+check(UI.current == sm.pages[3], "in Scarlet Monastery, having moused over Herod, it opens on the Armory", UI.current.name)
+-- targeting a boss of another wing opens its wing, at that boss
+UI:Hide()
+UI.lastAutoDungeon = nil
+MOCK.units.target = { guid = "Creature-0-1-2-3-3977-00004A1B2C", name = "High Inquisitor Whitemane", level = 42 }
+UI:Show()
+check(UI.current == sm.pages[4] and not UI:IsCollapsed("d:SM:b:Cathedral:High Inquisitor Whitemane"),
+	"with Whitemane targeted, it opens on the Cathedral, her section open", UI.current.name)
+MOCK.units.target = nil
+UI:Hide()
+-- a new visit forgets the wing
+MOCK.Fire("PLAYER_ENTERING_WORLD")
+check(ns.WingHere(sm) == nil, "a loading screen forgets which wing you were in")
+MOCK.instance = OUTSIDE
+MOCK.Fire("PLAYER_ENTERING_WORLD")
+
+MOCK.level = level
+wipe(UI.sections)
+wipe(UI.backStack)
 tab("dungeons"):Click()
 end)()
 

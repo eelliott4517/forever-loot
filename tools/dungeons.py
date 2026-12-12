@@ -121,7 +121,7 @@ DUNGEONS = [
                 + w("Armory", "Herod")
                 + w("Cathedral", "High Inquisitor Fairbanks", "Scarlet Commander Mograine",
                     "High Inquisitor Whitemane")
-                + [dict(name="Scorn", tag=SCOURGE, wing="Event bosses")]),
+                + [dict(name="Scorn", tag=SCOURGE, wing="Graveyard")]),
     dict(key="RFK", name="Razorfen Kraul", zones=[491], map=47, tbc={"razorfen-kraul": None}, location="The Barrens", territory="Horde",
          bosses=["Roogug", "Aggem Thorncurse", "Death Speaker Jargba", "Overlord Ramtusk",
                  "Agathelos the Raging", dict(name="Blind Hunter", tag=RARE), "Charlga Razorflank",
@@ -152,7 +152,7 @@ DUNGEONS = [
                 + w("North", "Guard Mol'dar", "Stomper Kreeg", "Guard Fengus", "Guard Slip'kik",
                     "Captain Kromcrush", "Cho'Rush the Observer", "King Gordok",
                     dict(name="Mizzle the Crafty", tag="Tribute chest"))
-                + [dict(name="Revanchion", tag=SCOURGE, wing="Event bosses")]),
+                + [dict(name="Revanchion", tag=SCOURGE, wing="West")]),
     dict(key="STRAT", name="Stratholme", zones=[2017], map=329, tbc={"stratholme": None}, location="Eastern Plaguelands", territory="Contested",
          bosses=w("Main Gate", dict(name="Skul", tag=RARE), "Stratholme Courier", "Fras Siabi",
                   dict(name="Hearthsinger Forresten", tag=RARE), "The Unforgiven", "Timmy the Cruel",
@@ -163,7 +163,7 @@ DUNGEONS = [
                 + w("Service Entrance", "Magistrate Barthilas", dict(name="Stonespine", tag=RARE),
                     "Baroness Anastari", "Black Guard Swordsmith", "Nerub'enkan", "Maleki the Pallid",
                     "Ramstein the Gorger", "Baron Rivendare")
-                + [dict(name="Balzaphon", tag=SCOURGE, wing="Event bosses")]),
+                + [dict(name="Balzaphon", tag=SCOURGE, wing="Service Entrance")]),
     dict(key="ST", name="The Temple of Atal'Hakkar", zones=[1477, 1417], map=109, tbc={"the-temple-of-atal-hakkar": None}, location="Swamp of Sorrows",
          territory="Contested", aliases=["Sunken Temple", "Temple of Atal'Hakkar"],
          bosses=["Atal'alarion", "Spawn of Hakkar",

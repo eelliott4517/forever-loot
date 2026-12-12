@@ -109,7 +109,8 @@ local function Describe(s, itemID)
 		return short, sentence
 	end
 	local d = s.instance
-	local where = d and (d.name .. (s.boss and s.boss.wing and (" (" .. s.boss.wing .. ")") or "")) or ""
+	local wing = s.boss and s.boss.wing
+	local where = d and (ns.WingName(d, wing) or (d.name .. (wing and (" (" .. wing .. ")") or ""))) or ""
 	if s.kind == "boss" then
 		return s.boss.name, "Drops from " .. s.boss.name .. " in " .. where .. (s.pct and (", " .. Pct(s.pct)) or "") .. "."
 	elseif s.kind == "trash" then

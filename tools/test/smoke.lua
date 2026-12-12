@@ -543,14 +543,62 @@ end
 -- The other tabs still work
 ----------------------------------------------------------------------
 UI:SetMode("dungeons")
-check(#ShownRows() == #ns.Dungeons, "Dungeons tab lists every dungeon")
-for _, d in ipairs(ns.Dungeons) do
+local pages = K.DungeonPages()
+check(#ShownRows() == #pages, "Dungeons tab lists every dungeon, or each of its wings")
+for _, d in ipairs(pages) do
 	UI:Select(d)
 	check(UI.current == d and UI.header.name.text == d.name, "select dungeon " .. d.name)
 	check(UI.header.meta.text:find(K.LevelText(d), 1, true) ~= nil, "dungeon levels " .. d.name)
 end
+
+-- 1.17: Scarlet Monastery, Dire Maul, Stratholme and Blackrock Spire are a page per wing
+local wingPages = { SM = 4, DIRE = 3, STRAT = 2, BRS = 2 }
+for key, n in pairs(wingPages) do
+	local d = ns.DungeonByKey[key]
+	check(d.pages and #d.pages == n and RowFor(d) == nil and RowFor(d.pages[1]) ~= nil,
+		key .. " is " .. n .. " wing pages in the list, not one")
+	local onPages = 0
+	for _, page in ipairs(d.pages) do
+		UI:Select(page)
+		local wings, bosses, own = 0, 0, 0
+		for _, e in ipairs(UI.entries) do
+			if e.kind == "wing" and not e.data.id:find(":quests$") and not e.data.id:find(":recorded$") then wings = wings + 1 end
+		end
+		for _, b in ipairs(page.bosses) do
+			if b.wing == page.wing then own = own + 1 elseif b.wing then bosses = bosses + 1 end
+		end
+		onPages = onPages + own
+		check(wings == 0 and bosses == 0 and Count("boss") == #page.bosses, page.name .. ": its bosses and the trash, no wing headers")
+	end
+	local winged = 0
+	for _, b in ipairs(d.bosses) do if b.wing then winged = winged + 1 end end
+	check(onPages == winged, key .. ": every boss is on its wing's page, once")
+	UI:Select(d)
+	check(UI.current and UI.current.parent == d, key .. " opens on one of its wings")
+end
+check(ns.DungeonByKey.BRS.pages[1].name == "Lower Blackrock Spire" and ns.DungeonByKey.DIRE.pages[1].name == "Dire Maul East"
+	and ns.DungeonByKey.SM.pages[1].name == "Scarlet Monastery Graveyard", "wing pages go by their wing's name")
+local eventWings = {}
+for _, d in ipairs(ns.Dungeons) do
+	for _, b in ipairs(d.bosses) do
+		if b.tag == "Scourge Invasion event" and b.wing then eventWings[b.name] = b.wing end
+	end
+end
+check(eventWings.Scorn == "Graveyard" and eventWings.Revanchion == "West" and eventWings.Balzaphon == "Service Entrance",
+	"Scourge Invasion bosses are on the wing they walk in")
+
 UI:Search("gloves")
 check((UI.searchTotal or 0) > 0, "dungeon search still works")
+local seen, twice = {}, nil
+for _, g in ipairs(UI.searchGroups) do
+	for _, r in ipairs(g.rows) do
+		-- (Dire Maul has two quests with one name and the same rewards)
+		local k = r.itemID .. "|" .. tostring(r.from) .. "|" .. tostring(r.place and (r.place.quest and r.place.quest.id or r.place.boss))
+		if seen[k] then twice = k end
+		seen[k] = true
+	end
+end
+check(twice == nil, "a wing's search results aren't listed twice " .. tostring(twice))
 UI:ClearSearch()
 
 UI:SetMode("professions")

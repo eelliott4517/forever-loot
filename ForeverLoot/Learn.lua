@@ -140,6 +140,7 @@ function Learn:OnEncounterEnd(_, encounterName, _, _, success, units)
 		end
 		self.last = { name = encounterName, dungeon = dungeon, time = GetTime(), creatures = creatures }
 		local named = BossByName(dungeon, encounterName)
+		ns.NoteWing(named)
 		if CountKill(dungeon, named and named.name or encounterName) then ns.UI:Refresh() end
 	end
 end
@@ -240,6 +241,7 @@ function Learn:OnUnit(unit)
 		local name = Plain(UnitName(unit))
 		boss = type(name) == "string" and BossByName(dungeon, name) or nil
 	end
+	ns.NoteWing(boss)
 	if not boss or (ns.BossLevel and ns.BossLevel[boss.name]) then return end
 	local level = Plain(UnitLevel(unit))
 	if type(level) ~= "number" or level == 0 then return end

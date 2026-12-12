@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.0
+
+- **Dungeon wings have pages of their own.** Scarlet Monastery, Dire Maul, Stratholme and Blackrock Spire are listed as their wings: Scarlet Monastery Graveyard, Library, Armory and Cathedral; Dire Maul East, West and North; Stratholme Main Gate and Service Entrance; Lower and Upper Blackrock Spire. Each sits in the list by its own levels and shows its own bosses, with the dungeon's trash and quests below them.
+- Jumps land on the right wing: a search result, set piece or wishlist row from Baron Rivendare opens Stratholme Service Entrance. Search results are grouped by wing, and what drops anywhere in the dungeon (trash, quest rewards) is listed once under the dungeon's name. Tooltips, sets and the wishlist name the wing ("Dire Maul West").
+- Inside one of these dungeons the window opens on the wing of the last boss you targeted or moused over, else the wing you last had open, else the one for your level. `/fl lbrs`, `/fl ubrs`, `/fl dme` and `/fl dire maul west` open a wing.
+- The Scourge Invasion bosses are on their wings: Scorn in the Graveyard, Revanchion in Dire Maul West, Balzaphon at Stratholme's Service Entrance.
+- The Quests tab keeps each of these dungeons whole, since quests aren't tied to one wing.
+
 ## 1.16.1
 
 - **Search results, set pages and the wishlist open on their own.** Every result group, a set's bonuses and pieces, and every wishlist group show their items straight away. Close one and it stays closed while you're logged in (a search keeps it closed as you change the text, until you clear it). Bosses, quests, wings and profession groups still start collapsed.

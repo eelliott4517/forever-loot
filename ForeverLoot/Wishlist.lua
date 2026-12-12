@@ -16,7 +16,7 @@ local EVERYTHING = { name = "Everything" }
 local ELSEWHERE = { name = "No known source", key = "elsewhere" }
 
 local function BossSource(d, boss)
-	local where = d.name .. (boss.wing and (" (" .. boss.wing .. ")") or "")
+	local where = ns.WingName(d, boss.wing) or (d.name .. (boss.wing and (" (" .. boss.wing .. ")") or ""))
 	if boss.trash then return "Trash mobs", "Drops from trash in " .. where .. "." end
 	if boss.unconfirmed then return "Boss unconfirmed", "Found in " .. where .. "." end
 	return boss.name, "Drops from " .. boss.name .. " in " .. where .. "."
