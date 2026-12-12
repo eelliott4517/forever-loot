@@ -603,7 +603,8 @@ elseif SCENARIO:match("^use%-prof") then
 		HoverRow("recipe", function(r) n = n + 1; return n == 3 end)
 	end
 elseif SCENARIO == "foryou" or SCENARIO == "foryou-wanted" then
-	-- the window's first page: the dungeons at your level, the first open to what it has for you
+	-- the window's first page: the dungeons at your level, open to what each has for you (the
+	-- wanted one scrolled to The Deadmines)
 	if SCENARIO == "foryou-wanted" then
 		ns.Wishlist.Toggle(ItemNamed("Cruel Barb"))
 		ns.Wishlist.Toggle(ItemNamed("Smite's Mighty Hammer"))
@@ -611,10 +612,12 @@ elseif SCENARIO == "foryou" or SCENARIO == "foryou-wanted" then
 	OpenTab("home")
 	UI:Select(UI.modes.home.Entries()[1])
 	assert(Has("y:DM"), "no For You section y:DM for The Deadmines")
-	UI.sections["y:DM"] = true
-	UI:Refresh()
-	for _, e in ipairs(UI.entries) do
-		if e.data and e.data.id == "y:DM" then UI.loot:ScrollTo(e.y - 8) end
+	assert(not UI:IsCollapsed("y:DM"), "For You's sections should open on their own")
+	UI.loot:ScrollTo(0)
+	if SCENARIO == "foryou-wanted" then
+		for _, e in ipairs(UI.entries) do
+			if e.data and e.data.id == "y:DM" then UI.loot:ScrollTo(e.y - 8) end
+		end
 	end
 elseif SCENARIO == "instances-dm" or SCENARIO == "instances-sets" then
 	-- the Deadmines page: its quests (The Defias Brotherhood open) or its item sets, scrolled to them

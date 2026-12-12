@@ -1307,10 +1307,10 @@ function UI:SectionState()
 	return self:IsSearching() and self.searchSections or self.sections
 end
 
--- Search results, a set's page and the wishlist open on their own; every other section starts
--- collapsed until it's clicked. The state holds true for a section the player opened and false for
--- one they closed, so a closed result group or wishlist group stays closed.
-local OPEN_BY_DEFAULT = { "^s:", "^set:", "^w:" }
+-- Search results, a set's page, the wishlist and For You's instances open on their own; every
+-- other section starts collapsed until it's clicked. The state holds true for a section the player
+-- opened and false for one they closed, so a closed result group or wishlist group stays closed.
+local OPEN_BY_DEFAULT = { "^s:", "^set:", "^w:", "^y:" }
 local function OpensByDefault(id)
 	if type(id) ~= "string" then return false end
 	for _, pattern in ipairs(OPEN_BY_DEFAULT) do

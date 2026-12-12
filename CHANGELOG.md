@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- **For You's dungeons open on their own**, so the gear and quests for each show straight away. Close one and it stays closed while you're logged in.
+
 ## 2.0.0
 
 - **Five tabs instead of seven: For You, Instances, Gear, Professions and Wishlist.**

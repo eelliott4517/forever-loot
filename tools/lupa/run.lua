@@ -1491,8 +1491,16 @@ resetQuests()
 SlashCmdList.FOREVERLOOT("you")
 local nowBand = UI:Mode().Entries()[1]
 UI:Select(nowBand)
-check(UI.mode == "home" and nowBand.key == "now" and #entries("qline") == 0 and #entries("wing") > 0,
-	"For You's dungeons start collapsed")
+check(UI.mode == "home" and nowBand.key == "now" and #entries("qline") > 0 and #entries("wing") > 0,
+	"For You's dungeons start open")
+do
+	local closedId
+	for _, e in ipairs(entries("wing")) do closedId = closedId or e.data.id end
+	UI:ToggleSection(closedId)
+	UI:Select(nowBand)
+	check(UI:IsCollapsed(closedId), "and one closed stays closed", closedId)
+	UI:ToggleSection(closedId)
+end
 openAll()
 local todoLines = entries("qline")
 local nextDefias = false
