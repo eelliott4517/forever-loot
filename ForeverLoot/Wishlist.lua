@@ -184,7 +184,7 @@ local function BySlot()
 	return groups
 end
 
--- One collapsible section per source, collapsed like every other section: its count first,
+-- One collapsible section per source, open until the player closes it: its count first,
 -- then its levels
 local function AddGroup(ui, g)
 	local e = g.entry

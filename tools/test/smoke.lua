@@ -451,7 +451,7 @@ for _, st in ipairs(ns.Sets) do
 	check(not UI.header.meta.text:lower():find("item level", 1, true), "no item level in the header of " .. st.name)
 end
 UI:Select(valor)
-check(#Entries("text") == 0 and #Entries("item") == 0 and #Entries("wing") == 2, "a set's bonuses and pieces start collapsed")
+check(#Entries("text") == #valor.bonuses and #Entries("item") == 8 and #Entries("wing") == 2, "a set's bonuses and pieces start open")
 OpenAll()
 check(#Entries("text") == #valor.bonuses and #Entries("item") == 8, "set bonuses and pieces")
 local sourced = 0

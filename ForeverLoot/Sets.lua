@@ -224,7 +224,7 @@ function Sets.ShowHeader(ui, h, st)
 		"Forever's where Wowhead's Forever database has the set (" .. (ns.DATA_DATE or "") .. "). Gold set names: your class can wear it."
 end
 
--- Two sections, collapsed until clicked: the set bonuses, then the pieces with where each comes from
+-- Two sections, open until the player closes them: the set bonuses, then the pieces with where each comes from
 function Sets.Render(ui, st)
 	local bonuses = #st.bonuses == 1 and "1 bonus" or (#st.bonuses .. " bonuses")
 	if not ui:AddSection("set:" .. st.id .. ":bonuses", "Set bonuses", bonuses) then

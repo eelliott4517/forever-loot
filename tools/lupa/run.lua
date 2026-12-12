@@ -540,7 +540,7 @@ local wishWings, inOrder = entries("wing"), true
 for i, e in ipairs(wishWings) do
 	if not slotOrder[e.data.text] or (i > 1 and slotOrder[e.data.text] <= slotOrder[wishWings[i - 1].data.text]) then inOrder = false end
 end
-check(#entries("item") == 0 and #entries("recipe") == 0 and #wishWings >= 1 and inOrder, "its slot groups start collapsed, in sheet order",
+check(#entries("item") == 2 and #entries("recipe") == 0 and #wishWings >= 1 and inOrder, "its slot groups start open, in sheet order",
 	#wishWings > 0 and wishWings[1].data.text)
 openAll()
 check(#entries("item") == 2 and #entries("recipe") == 0, "opened: a row per item, the crafted one too")
@@ -801,7 +801,13 @@ check(UI.current == defias and UI.header.name:GetText() == defias.name, "a rogue
 local meta = UI.header.meta:GetText()
 check(meta:find(#defias.pieces .. " pieces", 1, true) and meta:find("Level " .. defias.level, 1, true) and meta:find("Leather", 1, true),
 	"the header gives pieces, level and armor", meta)
-check(#entries("text") == 0 and #entries("item") == 0 and #entries("wing") == 2, "a set's bonuses and pieces start collapsed")
+check(#entries("text") == #defias.bonuses and #entries("item") == #defias.pieces and #entries("wing") == 2,
+	"a set's bonuses and pieces start open")
+UI:ToggleSection("set:" .. defias.id .. ":pieces")
+UI:Select(ns.Sets[2])
+UI:Select(defias)
+check(#entries("item") == 0 and #entries("text") == #defias.bonuses, "and one you close stays closed")
+UI:ToggleSection("set:" .. defias.id .. ":pieces")
 openAll()
 check(#entries("text") == #defias.bonuses and #entries("item") == #defias.pieces, "set bonuses, then one row per piece")
 local sourced = 0
@@ -1587,11 +1593,14 @@ for _, w in ipairs(painted("boss")) do if w.sectionId == bossID then bossBar = w
 check(bossBar.icon:GetAtlas() == "common-button-list-minus", "with a minus")
 bossBar:Click()
 check(UI:IsCollapsed(bossID) and #entries("item") == 0, "clicking it again closes it")
--- Search results start collapsed, each header counting its matches
+-- Search results start open, each header counting its matches
 UI.searchBox:Type("gloves")
 local firstGroup = entries("wing")[1]
-check(#entries("item") == 0 and firstGroup and firstGroup.data.right:find("item", 1, true), "search results start collapsed, with counts",
+check(#entries("item") > 0 and firstGroup and firstGroup.data.right:find("item", 1, true), "search results start open, with counts",
 	firstGroup and firstGroup.data.right)
+UI:ToggleSection(firstGroup.data.id)
+UI.searchBox:Type("glove")
+check(UI:IsCollapsed(firstGroup.data.id), "a result group you close stays closed as the search changes")
 UI:ClearSearch()
 wipe(UI.sections)
 end)()
@@ -2720,7 +2729,6 @@ local defias
 for _, st in ipairs(ns.Sets) do for _, id in ipairs(st.pieces) do if id == ARMOR then defias = st end end end
 tab("sets"):Click()
 UI:Select(defias)
-UI:ToggleSection("set:" .. defias.id .. ":pieces")
 itemRow(ARMOR):Click()
 check(UI.mode == "dungeons" and UI.current == dm and UI.sections[BOSS_ID], "a set piece goes to its boss")
 UI:GoBack()
@@ -2863,14 +2871,17 @@ SlashCmdList.FOREVERLOOT("|cffffffff|Hitem:6948::::::::|h[Hearthstone]|h|r")
 check(UI.current == dm, "a linked item nothing lists changes nothing")
 wipe(UI.backStack)
 
--- searching: groups stay open as the search changes, Enter opens them all, Clear forgets them
-search("gloves")
-local open = #entries("item")
+-- searching: groups start open, closed ones stay closed as the search changes, Clear forgets
+-- them, Enter opens them all
+UI.searchBox:Type("gloves")
+check(#entries("item") == gloves, "search groups start open", #entries("item"))
+UI:ToggleAllSections()
 UI.searchBox:Type("glove")
-check(#entries("item") == open and open > 0, "the open groups stay open as the text changes")
+check(#entries("item") == 0, "the closed groups stay closed as the text changes")
 UI:ClearSearch()
 UI.searchBox:Type("gloves")
-check(#entries("item") == 0, "Clear search forgot them")
+check(#entries("item") == gloves, "Clear search forgot them")
+UI:ToggleAllSections()
 UI.searchBox:GetScript("OnEnterPressed")(UI.searchBox)
 check(#entries("item") == gloves, "Enter opens every group", #entries("item"))
 UI:ClearSearch()

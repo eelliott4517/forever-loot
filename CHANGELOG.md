@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.1
+
+- **Search results, set pages and the wishlist open on their own.** Every result group, a set's bonuses and pieces, and every wishlist group show their items straight away. Close one and it stays closed while you're logged in (a search keeps it closed as you change the text, until you clear it). Bosses, quests, wings and profession groups still start collapsed.
+
 ## 1.16.0
 
 - **Go to where an item comes from.** Click a search result, a set piece, a wishlist row or a PvP upgrade and the window jumps to its boss, quest, recipe or vendor, opens just that section and lights the row. Its tooltip says where a click goes. `/fl` with a shift-clicked item does the same.

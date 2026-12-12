@@ -22,9 +22,10 @@ end
 UI.filter = { text = "" }
 -- The entry each tab last had open
 UI.selected = {}
--- Sections the player opened or closed (id -> true open, false closed). Every section starts
--- collapsed (bosses, quests, wings, groups, search results) and opens on click. What's open lasts
--- the session; the search results' groups stay open as the search changes, until it's cleared.
+-- Sections the player opened or closed (id -> true open, false closed). Search results, a set's
+-- page and the wishlist start open; every other section (bosses, quests, wings, groups) starts
+-- collapsed and opens on click. What's open or closed lasts the session; the search results'
+-- groups keep their state as the search changes, until it's cleared.
 UI.sections, UI.searchSections = {}, {}
 
 -- The window looks like Rep Planner and Trainer Locator, which take theirs from Forever's character
@@ -1264,9 +1265,23 @@ function UI:SectionState()
 	return self:IsSearching() and self.searchSections or self.sections
 end
 
--- Every section starts collapsed until it's clicked
+-- Search results, a set's page and the wishlist open on their own; every other section starts
+-- collapsed until it's clicked. The state holds true for a section the player opened and false for
+-- one they closed, so a closed result group or wishlist group stays closed.
+local OPEN_BY_DEFAULT = { "^s:", "^set:", "^w:" }
+local function OpensByDefault(id)
+	if type(id) ~= "string" then return false end
+	for _, pattern in ipairs(OPEN_BY_DEFAULT) do
+		if id:find(pattern) then return true end
+	end
+	return false
+end
+K.OpensByDefault = OpensByDefault
+
 function UI:IsCollapsed(id)
-	return not self:SectionState()[id]
+	local open = self:SectionState()[id]
+	if open == nil then return not OpensByDefault(id) end
+	return not open
 end
 
 -- `kind` and `extra` make the header another row kind with its own data: a boss or quest bar,
