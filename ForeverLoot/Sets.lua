@@ -3,8 +3,9 @@ local UI, K = ns.UI, ns.UIKit
 local C = ns.COLORS
 if not (UI and K and ns.Sets) then return end
 
--- The Sets tab: every item set with a piece in the dungeon or raid loot or the quest
--- rewards, with its set bonuses and where each piece comes from.
+-- Item sets, on the Gear tab: every item set with a piece in the dungeon or raid loot or the quest
+-- rewards, with its set bonuses and where each piece comes from. An instance's page lists the sets
+-- with pieces there too.
 
 local ITEM_H, NOTE_H, SECTION_GAP = K.ITEM_H, K.NOTE_H, K.SECTION_GAP
 local Count = K.Count
@@ -160,11 +161,12 @@ local function Visible(st)
 end
 
 ----------------------------------------------------------------------
--- The tab
+-- The sets' part of the Gear tab (PvP.lua makes the tab)
 ----------------------------------------------------------------------
 local Sets = {
 	key = "sets",
 	tab = "Sets",
+	heading = "Item sets",
 	icon = "Interface\\Icons\\INV_Chest_Plate03",
 	allLabel = "All sets",
 	unit = "piece",
@@ -184,6 +186,19 @@ function Sets.Entries()
 		if Visible(st) then list[#list + 1] = st end
 	end
 	return list
+end
+
+-- Its chest piece's icon, else its first piece's
+function Sets.ListIcon(st)
+	local first
+	for _, id in ipairs(st.pieces) do
+		local e = ns.Items[id]
+		if e and e[6] then
+			first = first or e[6]
+			if (e[3] or ""):find("Chest$") or (e[3] or ""):find("Robe$") then return e[6] end
+		end
+	end
+	return first or Sets.icon
 end
 
 -- Classic when Forever's data has none of its pieces
@@ -276,4 +291,57 @@ function Sets.AddResults(ui, g)
 	for _, r in ipairs(g.rows) do ui:AddEntry("item", ITEM_H, r) end
 end
 
-UI:RegisterMode(Sets)
+K.SetsMode = Sets
+
+----------------------------------------------------------------------
+-- An instance's page: the item sets with pieces there
+----------------------------------------------------------------------
+-- Under its bosses and quests: each set with a piece dropping on the page (or a quest reward
+-- there), as a line that opens the whole set on the Gear tab, with those pieces under it and who
+-- drops each. The filters apply as on the Gear tab.
+function K.AddInstanceSets(ui, d)
+	local here, order = {}, {}
+	local function Note(itemID, from)
+		if not here[itemID] then
+			here[itemID] = from
+			order[#order + 1] = itemID
+		end
+	end
+	for _, b in ipairs(d.bosses or {}) do
+		local from = b.trash and "Trash mobs" or (b.unconfirmed and "Boss unconfirmed") or b.name
+		for _, itemID in ipairs(b.loot) do Note(itemID, from) end
+	end
+	for _, q in ipairs(d.quests or {}) do
+		if ns.QuestOpenToMe(q) then
+			for _, list in ipairs({ q.choices or {}, q.rewards or {} }) do
+				for _, itemID in ipairs(list) do Note(itemID, q.name) end
+			end
+		end
+	end
+	local sets = {}
+	for _, st in ipairs(ns.Sets) do
+		if Visible(st) then
+			local pieces = {}
+			for _, id in ipairs(st.pieces) do
+				if here[id] and K.Visible(id) then pieces[#pieces + 1] = id end
+			end
+			if #pieces > 0 then sets[#sets + 1] = { st = st, pieces = pieces } end
+		end
+	end
+	if #sets == 0 then return end
+	if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
+	if ui:AddSection("d:" .. (d.id or d.key) .. ":sets", "Item sets", Count(#sets, "set")) then return end
+	ui:AddGap(4)
+	for _, x in ipairs(sets) do
+		local st = x.st
+		ui:AddEntry("qline", K.QLINE_H, { text = st.name, color = ForMe(st) and C.gold or C.white, indent = K.QUEST_DETAIL_X - 14,
+			right = #x.pieces .. " of " .. Count(#st.pieces, "piece") .. " here", tipTitle = st.name,
+			click = function() UI:Jump({ mode = "sets", entry = st }) end,
+			hint = "Click for the whole set, its bonuses and where every piece comes from, on the Gear tab." })
+		for _, id in ipairs(x.pieces) do
+			ui:AddEntry("item", ITEM_H, { itemID = id, source = here[id], indent = K.QUEST_DETAIL_X,
+				place = { instance = d.parent or d, boss = here[id] } })
+		end
+		ui:AddGap(SECTION_GAP)
+	end
+end

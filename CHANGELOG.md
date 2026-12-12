@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0
+
+- **Five tabs instead of seven: For You, Instances, Gear, Professions and Wishlist.**
+- **For You** is the new first page. It lists the dungeons for your level, split into At your level, Next (the next 8 levels), Later, and Raids from level 50. Each dungeon shows the gear there for your class and spec (green or better, not outgrown), your wishlist items there (listed first), the quests you can work on with the next step for each, and a line to its page. Click an item to see it on its boss, or a quest to see how to get it.
+- **Instances** puts dungeons and raids in one list, each under its heading. A row counts the quests you can do there. Each page now has everything for that place:
+  - its bosses
+  - its quests, with the same details the Quests tab gave (where each starts, the quests before it, the pin, the rewards)
+  - **Item sets**: the sets with pieces there, how many, and the pieces
+- Searches on Instances find quests by name, giver or zone, with the matching rewards under each quest.
+- **Gear** holds PvP and Item sets, each under its heading. Sets have their chest piece's icon in the list.
+- The Quests tab's pages moved: an instance's quests are on its page, and "Quests you can do" is now For You. The class icons in the quest list are gone.
+- `/fl you` opens For You, `/fl instances` and `/fl gear` their tabs. `/fl dungeons`, `/fl raids`, `/fl sets` and `/fl pvp` still open their part, and `/fl quests` opens For You.
+- A character saved on an old tab reopens on the tab that took it over.
+- Fixed: Forever's own Horde quests showed for Alliance characters (and the other way around) in quest lists and searches.
+
 ## 1.17.0
 
 - **Dungeon wings have pages of their own.** Scarlet Monastery, Dire Maul, Stratholme and Blackrock Spire are listed as their wings: Scarlet Monastery Graveyard, Library, Armory and Cathedral; Dire Maul East, West and North; Stratholme Main Gate and Service Entrance; Lower and Upper Blackrock Spire. Each sits in the list by its own levels and shows its own bosses, with the dungeon's trash and quests below them.

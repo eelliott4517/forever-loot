@@ -8,14 +8,32 @@ ns.UI = UI
 local K = {}
 ns.UIKit = K
 
--- Each tab in the title bar is a mode with its own list, detail view and search.
--- The Dungeons and Raids tabs are at the bottom of this file; Sets.lua, Professions.lua and
--- Wishlist.lua add the others.
-UI.modes, UI.modeOrder = {}, {}
+-- Each tab under the window is a mode with its own list, detail view and search. A tab can be
+-- made of parts, other modes listed one after the other (Instances: the dungeons, then the raids);
+-- a part has no tab of its own, and opening it (a jump, /fl raids) opens its tab. The dungeon and
+-- raid parts and the Instances tab are at the bottom of this file; ForYou.lua, Sets.lua, PvP.lua
+-- (the Gear tab), Professions.lua and Wishlist.lua add the others.
+UI.modes, UI.modeOrder, UI.parentOf = {}, {}, {}
+-- The tabs' order, left to right (a tab not named here goes after them, in the order it's added)
+UI.TAB_ORDER = { "home", "instances", "gear", "professions", "wishlist" }
+local function TabRank(key)
+	for i, k in ipairs(UI.TAB_ORDER) do
+		if k == key then return i end
+	end
+	return #UI.TAB_ORDER + 1
+end
 function UI:RegisterMode(mode)
 	self.modes[mode.key] = mode
-	self.modeOrder[#self.modeOrder + 1] = mode.key
+	local at = #self.modeOrder + 1
+	while at > 1 and TabRank(self.modeOrder[at - 1]) > TabRank(mode.key) do at = at - 1 end
+	table.insert(self.modeOrder, at, mode.key)
 end
+function UI:RegisterPart(mode, tabKey)
+	self.modes[mode.key] = mode
+	self.parentOf[mode.key] = tabKey
+end
+-- What an older version's saved tab is now
+local OLD_TABS = { dungeons = "home", raids = "home", quests = "home", sets = "gear", pvp = "gear" }
 
 -- What the search box and the Slot / Type filters ask for. Both tabs share it;
 -- `focus` narrows the results to one entry of the list (a dungeon or a profession).
@@ -42,6 +60,7 @@ local LIST_W = 300 -- the left pane
 local LIST_ROW_H = 28 -- a plain row in the list; one with a picture or an icon is taller
 local ART_ROW_H = 56
 local ICON_ROW_H = 36
+local HEADING_ROW_H = 30 -- a heading over a part of a list ("Raids")
 local ART_W, ART_H = 84, 46 -- a dungeon's picture in the list
 local HEADER_H = 72 -- the heading: its name and one line; a note under them makes it taller
 local NOTE_HEADER_H = 98
@@ -460,9 +479,8 @@ local FILTER_MENUS = {
 		{ "Weapons", { "onehand", "One-Hand" }, { "twohand", "Two-Hand" }, { "ranged", "Ranged" },
 			{ "offhand", "Off-hand" }, { "shield", "Shield" }, { "relic", "Relic" } },
 		other = {
-			dungeons = { "Other", { "recipe", "Recipe" }, { "other", "Other" } },
-			raids = { "Other", { "recipe", "Recipe" }, { "other", "Other" } },
-			quests = { "Other", { "recipe", "Recipe" }, { "other", "Other" } },
+			home = { "Other", { "recipe", "Recipe" }, { "other", "Other" } },
+			instances = { "Other", { "recipe", "Recipe" }, { "other", "Other" } },
 			professions = { "Other", { "consumable", "Consumable" }, { "tradegoods", "Trade Goods" },
 				{ "bag", "Bag" }, { "other", "Other" } },
 		},
@@ -646,7 +664,7 @@ function UI:LootFiltersChanged()
 	end
 end
 
--- Whether the tab's list has an entry (the Sets tab's list follows the filters)
+-- Whether the tab's list has an entry (the Gear tab's sets follow the filters)
 function UI:IsListed(entry)
 	for _, e in ipairs(self:Mode().Entries()) do
 		if e == entry then return true end
@@ -663,6 +681,15 @@ end
 ----------------------------------------------------------------------
 function UI:Mode()
 	return self.modes[self.mode]
+end
+
+-- The key of the mode drawing the open page: on a tab made of parts, the part (Instances'
+-- "dungeons" or "raids"); else the tab's own
+function UI:Part(entry)
+	local mode = self:Mode()
+	entry = entry or self.current
+	local part = mode and mode.PartOf and entry and mode.PartOf(entry)
+	return part and part.key or self.mode
 end
 
 -- A tab hanging below the window, as under the character window: the game's tab art (the open tab
@@ -724,7 +751,8 @@ end
 
 function UI:Create()
 	if self.frame then return self.frame end
-	self.mode = (ns.db.mode and self.modes[ns.db.mode]) and ns.db.mode or self.modeOrder[1]
+	if OLD_TABS[ns.db.mode] then ns.db.mode = OLD_TABS[ns.db.mode] end
+	self.mode = (ns.db.mode and self.modes[ns.db.mode] and not self.parentOf[ns.db.mode]) and ns.db.mode or self.modeOrder[1]
 
 	-- The game's portrait frame, with its title and close button
 	local f = CreateFrame("Frame", "ForeverLootFrame", UIParent, "PortraitFrameTemplate")
@@ -834,10 +862,6 @@ function UI:Create()
 	local classToggle = CreateToggle(right, "myClass", "My class")
 	classToggle:SetPoint("LEFT", kindFilter, "RIGHT", 16, 1)
 	classToggle.Hint = function()
-		if UI.mode == "quests" then
-			return "Only quest rewards your class can use, and in the list only your class's icon (off, the list " ..
-				"shows the icon of every class with a quest of its own there)."
-		end
 		return K.ClassFilterText()
 	end
 	local classicToggle = CreateToggle(right, "hideClassic", "Hide Classic")
@@ -897,8 +921,7 @@ function UI:Create()
 	header.back:SetScript("OnEnter", function(self) ShowHint(self, "Back to " .. UI:BackLabel()) end)
 	header.back:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	header.back:Hide()
-	-- After the line under the name, a small link to the same instance on the other tab: its
-	-- quests from its loot ("Quests (7)"), its loot from its quests
+	-- After the line under the name, a small link down to an instance's quests ("Quests (7)")
 	header.link = CreateFrame("Button", nil, header)
 	header.link:SetHeight(16)
 	header.link:SetPoint("LEFT", header.meta, "RIGHT", 16, 0)
@@ -1016,7 +1039,7 @@ local function CreateListRow(parent, width)
 	b.frame = b:CreateTexture(nil, "BORDER")
 	b.frame:SetPoint("TOPLEFT", b.art, "TOPLEFT", -1, 1)
 	b.frame:SetPoint("BOTTOMRIGHT", b.art, "BOTTOMRIGHT", 1, -1)
-	-- small icons to the right of the name (the Quests tab's class icons), made as needed
+	-- small icons to the right of the name, made as needed
 	b.marks = {}
 	-- the right column, as wide as what it says (a level, a count, a standing)
 	b.levels = Text(b, "GameFontHighlightSmall", "RIGHT")
@@ -1030,6 +1053,7 @@ local function CreateListRow(parent, width)
 	b.name = Text(b, "GameFontHighlightMed2")
 	b.sub = Text(b, "GameFontHighlightSmall")
 	b:SetScript("OnClick", function(self)
+		if self.entry and self.entry.heading then return end
 		UI:ClearSearchFocus()
 		if UI:IsSearching() then
 			UI:FocusEntry(self.entry)
@@ -1052,7 +1076,7 @@ local function LayoutListRow(row, style, right, marks)
 	row.name:ClearAllPoints()
 	row.sub:ClearAllPoints()
 	row.count:ClearAllPoints()
-	row.art:SetShown(style ~= nil)
+	row.art:SetShown(style ~= nil and style ~= "heading")
 	row.frame:SetShown(style == "art")
 	row.sub:SetShown(style == "art")
 	row.name:SetWordWrap(style == "art")
@@ -1099,6 +1123,10 @@ local function LayoutListRow(row, style, right, marks)
 		row.count:SetPoint("RIGHT", -6, 0)
 		row.name:SetPoint("LEFT", row.art, "RIGHT", 10, 0)
 		row.name:SetPoint("RIGHT", right, "LEFT", -6, 0)
+	elseif style == "heading" then
+		row:SetHeight(HEADING_ROW_H)
+		row.name:SetPoint("BOTTOMLEFT", 8, 5)
+		row.name:SetPoint("RIGHT", -8, 0)
 	else
 		row:SetHeight(LIST_ROW_H)
 		row.count:SetPoint("RIGHT", -6, 0)
@@ -1130,10 +1158,10 @@ function UI:BuildList()
 	if searching then
 		entries[1] = { count = self.searchTotal or 0 }
 		for _, g in ipairs(self.searchGroups or {}) do
-			entries[#entries + 1] = { entry = g.entry, count = #g.rows }
+			entries[#entries + 1] = { entry = g.entry, count = g.count or #g.rows }
 		end
 	else
-		for _, e in ipairs(mode.Entries()) do entries[#entries + 1] = { entry = e } end
+		for _, e in ipairs((mode.ListEntries or mode.Entries)()) do entries[#entries + 1] = { entry = e } end
 	end
 
 	local width = self.list.content:GetWidth()
@@ -1146,13 +1174,25 @@ function UI:BuildList()
 			self.listRows[i] = row
 		end
 		row.entry = e.entry
+		local heading = e.entry and e.entry.heading
+		row:EnableMouse(not heading)
+		row.name:SetFontObject(Font(heading and "GameFontNormal" or "GameFontHighlightMed2"))
 		local name, right, tag, marker, tagColor, rightColor = mode.allLabel, "", "", false, nil, nil
-		if e.entry then name, right, tag, marker, tagColor, rightColor = mode.RowInfo(e.entry) end
+		if heading then
+			name, marker = heading, true
+		elseif e.entry then
+			name, right, tag, marker, tagColor, rightColor = mode.RowInfo(e.entry)
+		end
 		row.isMarked = marker and true or false
 		row.name:SetText(name)
 		SetTextColor(row.name, row.isMarked and C.gold or C.white)
 		local rightSide
-		if e.count then
+		if heading then
+			row.count:Hide()
+			row.levels:Hide()
+			row.tag:Hide()
+			rightSide = row.count
+		elseif e.count then
 			row.levels:Hide()
 			row.tag:Hide()
 			row.count:SetText(e.count)
@@ -1174,9 +1214,11 @@ function UI:BuildList()
 			row.tag:Show()
 			rightSide = row.tag
 		end
-		local marks = style == "art" and not e.count and e.entry and mode.ListMarks and mode.ListMarks(e.entry) or nil
-		LayoutListRow(row, style, rightSide, marks)
-		if style == "art" then
+		local marks = style == "art" and not e.count and e.entry and not heading and mode.ListMarks and mode.ListMarks(e.entry) or nil
+		LayoutListRow(row, heading and "heading" or style, rightSide, marks)
+		if heading then
+			-- (no picture or icon)
+		elseif style == "art" then
 			SetArt(row.art, (mode.ListArt or K.InstanceArt)(e.entry), ART_W, ART_H)
 			row.sub:SetText(e.entry and mode.RowSub and mode.RowSub(e.entry) or "")
 		elseif style == "icon" then
@@ -1285,7 +1327,7 @@ function UI:IsCollapsed(id)
 end
 
 -- `kind` and `extra` make the header another row kind with its own data: a boss or quest bar,
--- the Quests tab's quest headers
+-- a quest's bar
 local SECTION_H = { boss = BOSS_H, quest = QUEST_H }
 function UI:AddSection(id, text, right, kind, extra)
 	self.sectionIds[#self.sectionIds + 1] = id
@@ -2005,7 +2047,7 @@ function K.Filters()
 	return (ns.char and ns.char.filters) or {}
 end
 
--- Whether the filters leave an item in the Dungeons, Raids and Sets tabs
+-- Whether the filters leave an item on the Instances and Gear tabs
 function K.Visible(itemID)
 	local f = K.Filters()
 	if f.hideClassic then
@@ -2027,6 +2069,31 @@ function K.Visible(itemID)
 		end
 	end
 	return true
+end
+
+-- Gear For You lists: something you wear (not a recipe, bag or potion), green or better, that My
+-- class would keep for you (whether it's on or not) and Hide Classic doesn't hide, and that you
+-- haven't outgrown (it needs a level no more than OUTGROWN below yours)
+local WORN = { head = true, neck = true, shoulder = true, back = true, chest = true, wrist = true, hands = true,
+	waist = true, legs = true, feet = true, finger = true, trinket = true, shield = true, offhand = true,
+	onehand = true, twohand = true, ranged = true, relic = true }
+local OUTGROWN = 4
+function K.ForYou(itemID)
+	local entry = ns.Items[itemID]
+	if not entry or (entry[2] or 0) < 2 then return false end
+	if K.Filters().hideClassic and entry[4] == 2 then return false end
+	local info = SearchInfo(itemID)
+	if not WORN[info.slot] then return false end
+	local req = ns.Spec.RequiredLevel(itemID)
+	if not req or req < ns.Spec.PlayerLevel() - OUTGROWN then return false end
+	local class = K.PlayerClass()
+	if not (class and ARMOR[class]) then return true end
+	if ARMOR_SLOTS[info.slot] and info.kind and not entry[8] then
+		if not ns.Spec.RightArmor(itemID, class, info.kind) then return false end
+	elseif not K.UsableBy(itemID, class) then
+		return false
+	end
+	return ns.Spec.Fits(itemID, ns.Spec.Current())
 end
 
 -- The items the filters leave, and how many they hid
@@ -2093,7 +2160,7 @@ function UI:RenderSearch()
 	self:BeginContent()
 	for _, g in ipairs(groups) do
 		if not focus or g.entry == focus then
-			matched = matched + #g.rows
+			matched = matched + (g.count or #g.rows)
 			mode.AddResults(self, g)
 		end
 	end
@@ -2176,7 +2243,7 @@ function UI:SetFilter(which, value, fromMenu)
 	if self.filter[which] == value then return end
 	-- A Slot or Type picked on a dungeon's or raid's page looks there first ("All dungeons" is one
 	-- click away)
-	if value ~= nil and self.current and not self:IsSearching() and (self.mode == "dungeons" or self.mode == "raids") then
+	if value ~= nil and self.current and not self:IsSearching() and self.mode == "instances" then
 		self.filter.focus = self.current
 	end
 	self.filter[which] = value
@@ -2191,7 +2258,10 @@ function UI:FocusEntry(entry)
 end
 
 function UI:ClearSearch()
-	local back = self.filter.focus or self.current or self:Mode().Default()
+	-- the entry the results were narrowed to, if it's one of this tab's pages (For You's search
+	-- groups are instances)
+	local focus = self.filter.focus
+	local back = (focus and self:IsListed(focus) and focus) or self.current or self:Mode().Default()
 	wipe(self.searchSections)
 	self:ResetFilter()
 	if back then self:Select(back) end
@@ -2230,32 +2300,24 @@ function UI:ShowHeader(entry)
 	self:FitHeader()
 end
 
--- How many of an instance's quests your faction, race and class can take (the Quests tab's count)
+-- How many of an instance's quests your faction, race and class can take
 local function QuestCount(d)
 	local n = 0
 	for _, q in ipairs(d.quests or {}) do
-		if ns.QuestStatus(q.id, q) ~= "other" then n = n + 1 end
+		if ns.QuestStatus(q.id, q) ~= "other" and ns.QuestOpenToMe(q) then n = n + 1 end
 	end
 	return n
 end
 
--- The header's link to the same instance on the other tab: its quests from the Dungeons or Raids
--- tab, its loot from the Quests tab
+-- The header's link on an instance's page to its Quests section, under its bosses
 function UI:SetHeaderLink(entry)
 	local link = self.header.link
 	local target, label, hint
-	if entry and entry.bosses and self.modes.quests then
-		if self.mode == "dungeons" or self.mode == "raids" then
-			local n = QuestCount(entry)
-			if n > 0 then
-				target, label, hint = { mode = "quests", entry = entry.parent or entry }, "Quests (" .. n .. ")",
-					"Its quests, on the Quests tab."
-			end
-		elseif self.mode == "quests" then
-			local loot = entry.isRaid and "raids" or "dungeons"
-			if self.modes[loot] then
-				target, label, hint = { mode = loot, entry = entry }, "Loot", "Its loot, on the " .. self.modes[loot].tab .. " tab."
-			end
+	if entry and entry.bosses and self.mode == "instances" then
+		local n = QuestCount(entry)
+		if n > 0 then
+			target, label, hint = { mode = self:Part(entry), entry = entry, id = "d:" .. entry.key .. ":quests" },
+				"Quests (" .. n .. ")", "Its quests: where each starts, the ones before it, and its rewards."
 		end
 	end
 	link.target, link.hint = target, hint
@@ -2321,9 +2383,16 @@ function UI:Refresh()
 	self.loot:ScrollTo(scroll)
 end
 
--- `quiet` switches without drawing, for a caller that opens something right after
+-- `quiet` switches without drawing, for a caller that opens something right after. A part's key
+-- (dungeons, raids, sets, pvp) opens its tab on one of the part's pages.
 function UI:SetMode(key, quiet)
-	if not self.modes[key] or key == self.mode then return end
+	local part = self.parentOf[key] and self.modes[key]
+	key = self.parentOf[key] or key
+	if not self.modes[key] then return end
+	if key == self.mode then
+		if part and not quiet and not self:IsSearching() and self:Part() ~= part.key then self:Select(part.Default()) end
+		return
+	end
 	self:RememberScroll()
 	self:CloseMenu()
 	self.selected[self.mode] = self.current
@@ -2331,8 +2400,9 @@ function UI:SetMode(key, quiet)
 	ns.db.mode = key
 	if ns.KeepPlace then ns.KeepPlace() end
 	self.current = self.selected[key]
-	-- not one the filters have hidden since (a set My class rules out)
+	-- not one the filters have hidden since (a set My class rules out), and one of the part asked for
 	if self.current and not self:IsListed(self.current) then self.current = nil end
+	if part and self.current and self:Part() ~= part.key then self.current = nil end
 	local f = self.filter
 	f.focus = nil
 	-- A filter only the other tab offers (like Consumable) doesn't carry over
@@ -2344,7 +2414,7 @@ function UI:SetMode(key, quiet)
 		self.loot:ScrollToTop()
 		self:RenderSearch()
 	else
-		self:Select(self.current or self:Mode().Default())
+		self:Select(self.current or (part and part.Default()) or self:Mode().Default())
 	end
 end
 
@@ -2419,9 +2489,8 @@ function UI:Show()
 	self:Create()
 	self.frame:Show()
 	-- Jump to the dungeon you're standing in, once per visit, so browsing elsewhere isn't undone
-	-- (on the Quests tab, to its quests)
 	local here = ns.CurrentDungeon()
-	local hereMode = here and (self.mode == "quests" and "quests" or (here.isRaid and "raids" or "dungeons"))
+	local hereMode = here and (here.isRaid and "raids" or "dungeons")
 	if here and here ~= self.lastAutoDungeon and self.modes[hereMode] then
 		self.lastAutoDungeon = here
 		self:SetMode(hereMode, true)
@@ -2434,7 +2503,7 @@ function UI:Show()
 		self:Refresh()
 	end
 	-- On the page of the dungeon you're in, with one of its bosses targeted: that boss open
-	if here and self.current and (self.current.parent or self.current) == here and (self.mode == "dungeons" or self.mode == "raids")
+	if here and self.current and (self.current.parent or self.current) == here and self.mode == "instances"
 		and not self:IsSearching()
 		and not self.jumping then
 		local boss = self:TargetedBoss(here)
@@ -2655,6 +2724,11 @@ end
 -- section with the id target.id. A jump can be undone with Back, unless `noBack`.
 function UI:Jump(target, noBack)
 	if not (target and target.entry and self.modes[target.mode]) then return false end
+	-- (a copy: the tab a part is on, and the page it lands on, are filled in below)
+	local copy = {}
+	for k, v in pairs(target) do copy[k] = v end
+	target = copy
+	target.mode = self.parentOf[target.mode] or target.mode
 	-- (a jump that opens the window has no page to go back to)
 	local wasShown = self.frame and self.frame:IsShown()
 	if not wasShown then
@@ -2672,13 +2746,10 @@ function UI:Jump(target, noBack)
 	self:SetMode(target.mode, true)
 	-- a dungeon with wing pages: the wing the target is in (its boss's), else Select's pick
 	local PageFor = self:Mode().PageFor
-	if PageFor then
-		local t = {}
-		for k, v in pairs(target) do t[k] = v end
-		t.entry = PageFor(target.entry, target.wing)
-		target = t
-	end
+	if PageFor then target.entry = PageFor(target.entry, target.wing) end
 	local want, path = nil, {}
+	-- (the sections a target section is inside: a quest in the Quests section)
+	for _, id in ipairs(target.open or {}) do self.sections[id] = true end
 	if target.id then
 		want, path = { id = target.id }, { target.id }
 	elseif target.row or target.header then
@@ -2825,7 +2896,7 @@ function UI:RowPlace(data)
 	return near
 end
 
--- On the PvP tab, a Premier epic upgrade's row goes to the Seal that makes it, and a Seal's row to
+-- On a PvP list, a Premier epic upgrade's row goes to the Seal that makes it, and a Seal's row to
 -- the upgrade it makes for your class
 local CLASS_BITS = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 64, MAGE = 128, WARLOCK = 256, DRUID = 1024 }
 function UI:PvPPairTarget(itemID)
@@ -2852,7 +2923,7 @@ function UI:PvPPairTarget(itemID)
 end
 
 -- The tabs whose pages list an item where it comes from: a boss's loot, a quest's rewards, a recipe
-local HOME_TABS = { dungeons = true, raids = true, quests = true, professions = true }
+local HOME_TABS = { instances = true, professions = true }
 
 -- Where a click on an item row goes: nothing (its Wowhead link) on its own page; from anywhere else
 -- (search results, a set's pieces, the wishlist) the place it comes from
@@ -2861,7 +2932,7 @@ function UI:ItemClickTarget(row)
 	if not itemID then return nil end
 	local onPage = self.current ~= nil and not self:IsSearching()
 	if onPage and HOME_TABS[self.mode] then return nil end
-	if onPage and self.mode == "pvp" then return self:PvPPairTarget(itemID) end
+	if onPage and self:Part() == "pvp" then return self:PvPPairTarget(itemID) end
 	return self:RevealTarget(itemID, self:RowPlace(row.entry))
 end
 
@@ -2960,12 +3031,8 @@ function UI:InstanceNamed(text)
 	return found
 end
 
--- Opens a dungeon, wing or raid: on the Quests tab when that's open (a wing's dungeon there), else
--- on its loot tab
+-- Opens a dungeon, wing or raid on the Instances tab
 function UI:OpenInstance(d)
-	if self.mode == "quests" and self.modes.quests then
-		return self:Jump({ mode = "quests", entry = d.parent or d })
-	end
 	return self:Jump({ mode = d.isRaid and "raids" or "dungeons", entry = d })
 end
 
@@ -2991,7 +3058,7 @@ function K.PlaceWords(d, boss)
 end
 
 ----------------------------------------------------------------------
--- The Dungeons and Raids tabs: one view over ns.Dungeons and ns.Raids
+-- The Instances tab's two parts: one view over ns.Dungeons and one over ns.Raids
 ----------------------------------------------------------------------
 local function ByLevel(a, b)
 	if a.minLevel ~= b.minLevel then return a.minLevel < b.minLevel end
@@ -2999,7 +3066,7 @@ local function ByLevel(a, b)
 	return a.name < b.name
 end
 
--- Every dungeon, whole (the Quests tab, the wishlist)
+-- Every dungeon, whole (quests, the wishlist)
 local function SortedDungeons()
 	local list = {}
 	for _, d in ipairs(ns.Dungeons) do list[#list + 1] = d end
@@ -3008,7 +3075,7 @@ local function SortedDungeons()
 end
 K.SortedDungeons = SortedDungeons
 
--- The Dungeons tab's pages: each dungeon, a dungeon with wing pages as its wings, by level.
+-- The Instances tab's dungeon pages: each dungeon, a dungeon with wing pages as its wings, by level.
 -- `whole` adds those dungeons themselves too, for the search's group of what drops in any wing.
 local function DungeonPages(whole)
 	local list = {}
@@ -3025,7 +3092,7 @@ local function DungeonPages(whole)
 end
 K.DungeonPages = DungeonPages
 
--- The Dungeons tab's page for `d`: the dungeon, or for one with wing pages the page of `wing` (a
+-- The Instances tab's page for `d`: the dungeon, or for one with wing pages the page of `wing` (a
 -- boss's), else the wing you're in, else the one you last had open, else the one for your level
 local lastPageOf = {}
 local function PageFor(d, wing)
@@ -3370,7 +3437,7 @@ end
 K.AddQuestHowTo = AddQuestHowTo
 
 -- Where a quest's name starts on its bar (after its status mark): its details and reward rows
--- line up there, on the Dungeons and Quests tabs
+-- line up there, on an instance's page
 K.QUEST_DETAIL_X = STATUS_X + 22
 
 -- Where a quest starts, in a word: its quest giver's zone, or "From an item" (nil when unknown)
@@ -3438,7 +3505,7 @@ local function CreateQuest(parent, width)
 			GameTooltip:AddLine("Forever: " .. change, C.green[1], C.green[2], C.green[3], true)
 		end
 		AddQuestHowTo(q.id, q)
-		GameTooltip:AddLine(SectionHint(self.sectionId, "where it starts and its rewards"),
+		GameTooltip:AddLine(SectionHint(self.sectionId, "where it starts, the quests before it and its rewards"),
 			C.silver[1], C.silver[2], C.silver[3], true)
 		GameTooltip:Show()
 	end)
@@ -3547,9 +3614,8 @@ K.RegisterKind("qline", CreateQuestLine, function(b, d)
 end)
 K.QLINE_H = QLINE_H
 
--- The line under a quest: where it starts, and how many quests come before it. `click` makes
--- the line open the quest in the Quests tab.
-function K.QuestStartLine(q, click)
+-- The line under a quest: where it starts, and how many quests come before it
+function K.QuestStartLine(q)
 	local info = q.id and ns.QuestInfo and ns.QuestInfo[q.id]
 	if not info then return nil end
 	local giver, text = info.from, nil
@@ -3565,15 +3631,111 @@ function K.QuestStartLine(q, click)
 	end
 	if not (text or right) then return nil end
 	return { text = text or "Where it starts isn't on Wowhead yet.", color = text and C.white or C.grey, right = right,
-		giver = giver, name = q.name, click = click,
-		tipTitle = q.name, hint = click and "Click to see the quests before it, and where each starts, in the Quests tab." }
+		giver = giver, name = q.name, tipTitle = q.name }
 end
 
 -- A tab over one list of instances. `cfg` gives the list, the labels, and the row and note text.
+----------------------------------------------------------------------
+-- A tab made of parts: their lists one after the other, each under its heading ("Raids"), and
+-- each entry drawn by its own part (its row, header, page and search results)
+----------------------------------------------------------------------
+-- def: key, tab, icon, listStyle, allLabel, unit, groupUnit, searchHint, searchAbout, noMatch;
+-- parts (modes, each with a `heading`), partOf(entry) (the part an entry is in), remember (the
+-- ns.db key that keeps which part was open last), opens (optional: the part it opens on the first
+-- time), default (optional: the page it opens on)
+function K.Combined(def)
+	local M = { key = def.key, tab = def.tab, icon = def.icon, listStyle = def.listStyle, allLabel = def.allLabel,
+		unit = def.unit or "result", groupUnit = def.groupUnit, searchHint = def.searchHint,
+		searchAbout = def.searchAbout, noMatch = def.noMatch, filters = true, parts = def.parts }
+	for _, part in ipairs(def.parts) do UI:RegisterPart(part, def.key) end
+	local PartOf = def.partOf
+	M.PartOf = PartOf
+
+	function M.Entries()
+		local list = {}
+		for _, part in ipairs(def.parts) do
+			for _, e in ipairs(part.Entries()) do list[#list + 1] = e end
+		end
+		return list
+	end
+
+	-- the list as shown: each part's entries under its heading
+	local headings = {}
+	function M.ListEntries()
+		local list = {}
+		for _, part in ipairs(def.parts) do
+			local entries = part.Entries()
+			if #entries > 0 and part.heading then
+				headings[part] = headings[part] or { heading = part.heading }
+				list[#list + 1] = headings[part]
+			end
+			for _, e in ipairs(entries) do list[#list + 1] = e end
+		end
+		return list
+	end
+
+	-- the hooks a list row uses, from the row's own part
+	for _, hook in ipairs({ "RowInfo", "RowSub", "ListArt", "ListIcon", "ListMarks" }) do
+		local any = false
+		for _, part in ipairs(def.parts) do any = any or part[hook] ~= nil end
+		if any then
+			M[hook] = function(e, ...)
+				local fn = PartOf(e)[hook]
+				if fn then return fn(e, ...) end
+				if hook == "RowInfo" then return e.name, "", "", false end
+				if hook == "ListArt" then return K.InstanceArt(e) end
+				if hook == "ListIcon" then return PartOf(e).icon end
+			end
+		end
+	end
+
+	function M.Default()
+		if def.default then
+			local e = def.default()
+			if e then return e end
+		end
+		local last
+		for _, part in ipairs(def.parts) do
+			if part.key == ns.db[def.remember] then last = part end
+		end
+		return (last or def.opens or def.parts[1]).Default()
+	end
+
+	function M.Remember(e)
+		local part = PartOf(e)
+		part.Remember(e)
+		ns.db[def.remember] = part.key
+	end
+
+	function M.PageFor(e, ...)
+		local part = e and PartOf(e)
+		if part and part.PageFor then return part.PageFor(e, ...) end
+		return e
+	end
+
+	function M.ShowHeader(ui, h, e) return PartOf(e).ShowHeader(ui, h, e) end
+	function M.Render(ui, e) return PartOf(e).Render(ui, e) end
+
+	function M.Find(filter)
+		local groups, total = {}, 0
+		for _, part in ipairs(def.parts) do
+			local found, n = part.Find(filter)
+			for _, g in ipairs(found) do groups[#groups + 1] = g end
+			total = total + n
+		end
+		return groups, total
+	end
+
+	function M.AddResults(ui, g) return PartOf(g.entry).AddResults(ui, g) end
+
+	return M
+end
+
 local function InstanceMode(cfg)
 	local M = {
 		key = cfg.key,
 		tab = cfg.tab,
+		heading = cfg.heading,
 		icon = cfg.icon,
 		listStyle = "art",
 		allLabel = cfg.allLabel,
@@ -3703,25 +3865,6 @@ local function InstanceMode(cfg)
 			ui:AddGap(SECTION_GAP)
 		end
 
-		-- A quest bar, then (once it's opened) where it starts and its rewards: the ones to choose
-		-- from, then the ones it always gives
-		local function AddQuest(q)
-			if ui:AddSection("d:" .. d.key .. ":q:" .. (q.id or q.name), q.name, nil, "quest", { quest = q }) then
-				ui:AddGap(2)
-				return
-			end
-			-- lined up under the quest's name
-			local line = K.QuestStartLine(q, UI.OpenQuest and ns.QuestStatus(q.id, q) ~= "other" and function() UI:OpenQuest(d, q.id) end)
-			if line then
-				line.indent = K.QUEST_DETAIL_X - 14
-				ui:AddEntry("qline", QLINE_H, line)
-			end
-			ui:AddGap(2)
-			AddItems((K.VisibleItems(q.choices or {})), nil, nil, nil, K.QUEST_DETAIL_X)
-			AddItems((K.VisibleItems(q.rewards or {})), nil, nil, nil, K.QUEST_DETAIL_X)
-			ui:AddGap(SECTION_GAP)
-		end
-
 		-- Returns true when the wing is collapsed, so its bosses are left out
 		local function AddWing(label, levels)
 			return ui:AddSection("d:" .. d.key .. ":" .. label, label,
@@ -3780,40 +3923,9 @@ local function InstanceMode(cfg)
 			AddNote("Kill its bosses and loot them: drops will be recorded here automatically.")
 		end
 
-		-- Its quests for your faction, in a section of their own. A quest whose rewards the
-		-- filters all hide (another class's tier token, say) is left out too.
-		local quests, otherSide, otherClass, filtered = {}, 0, 0, 0
-		for _, q in ipairs(d.quests or {}) do
-			local rewards = #(q.choices or {}) + #(q.rewards or {})
-			if not ns.QuestForPlayer(q) then
-				otherSide = otherSide + 1
-			elseif ns.QuestStatus(q.id, q) == "other" then
-				otherClass = otherClass + 1   -- another race's or class's
-			elseif rewards > 0 and #(K.VisibleItems(q.choices or {})) + #(K.VisibleItems(q.rewards or {})) == 0 then
-				filtered = filtered + 1
-			else
-				quests[#quests + 1] = q
-			end
-		end
-		if #quests + filtered > 0 then
-			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
-			if not ui:AddSection("d:" .. d.key .. ":quests", "Quests", Count(#quests, "quest")) then
-				ui:AddGap(4)
-				for _, q in ipairs(quests) do AddQuest(q) end
-				if otherSide > 0 then
-					local faction = UnitFactionGroup and UnitFactionGroup("player")
-					AddNote(Count(otherSide, "quest") .. " for the " .. (faction == "Alliance" and "Horde" or "Alliance") ..
-						(otherSide == 1 and " isn't" or " aren't") .. " shown.")
-				end
-				if otherClass > 0 then
-					AddNote(Count(otherClass, "quest") .. " for another race or class " .. (otherClass == 1 and "isn't" or "aren't") .. " shown.")
-				end
-				if filtered > 0 then
-					AddNote(Count(filtered, "quest") .. " with only rewards the My class / Hide Classic filters hide " ..
-						(filtered == 1 and "isn't" or "aren't") .. " shown.")
-				end
-			end
-		end
+		-- Its quests (Quests.lua), then the item sets with pieces here (Sets.lua)
+		if K.AddInstanceQuests then K.AddInstanceQuests(ui, d) end
+		if K.AddInstanceSets then K.AddInstanceSets(ui, d) end
 	end
 
 	-- Every matching drop, grouped by instance in list order and by boss order within one.
@@ -3885,19 +3997,21 @@ local function InstanceMode(cfg)
 				end
 			end
 
-			-- Quest rewards, in a Quests section after the bosses
-			for _, q in ipairs(not wingOnly and d.quests or {}) do
-				if ns.QuestOpenToMe(q) then
-					local from = "Reward from the quest " .. q.name .. " (" .. d.name .. ")."
-					local place, words = { instance = d, quest = q }, K.PlaceWords(d)
-					for _, itemID in ipairs(q.choices or {}) do Add(itemID, "Quest reward", from, "Quests", nil, nil, nil, place, words) end
-					for _, itemID in ipairs(q.rewards or {}) do Add(itemID, "Quest reward", from, "Quests", nil, nil, nil, place, words) end
+			-- Its quests found by name, giver or zone, or by a reward, each with the rewards that
+			-- match under it, after the bosses (Quests.lua)
+			local count = #rows
+			if not wingOnly and K.FindInstanceQuests then
+				local found, n = K.FindInstanceQuests(d, terms, filter)
+				for _, r in ipairs(found) do
+					r.wing = "Quests"
+					rows[#rows + 1] = r
 				end
+				count = count + n
 			end
 
 			if #rows > 0 then
-				groups[#groups + 1] = { entry = group, rows = rows }
-				total = total + #rows
+				groups[#groups + 1] = { entry = group, rows = rows, count = count }
+				total = total + count
 			end
 		end
 		return groups, total
@@ -3918,12 +4032,18 @@ local function InstanceMode(cfg)
 		for _, run in ipairs(runs) do
 			if ui.contentY > 0 then ui:AddGap(SECTION_GAP) end
 			local levels = run.wing and not d.wing and d.wings and d.wings[run.wing]
-			local right = Count(#run.rows, "item") .. "   ·   " ..
+			local quests = 0
+			for _, r in ipairs(run.rows) do
+				if r.kind == "qline" then quests = quests + 1 end
+			end
+			local right = (quests > 0 and Count(quests, "quest") or Count(#run.rows, "item")) .. "   ·   " ..
 				(levels and ("Levels " .. levels[1] .. "-" .. levels[2]) or LevelText(d))
 			local title = d.name
 			if run.wing and not d.wing then title = d.name .. ": " .. run.wing end
 			if not ui:AddSection("s:d:" .. d.key .. ":" .. (run.wing or ""), title, right) then
-				for _, r in ipairs(run.rows) do ui:AddEntry("item", ITEM_H, r) end
+				for _, r in ipairs(run.rows) do
+					if r.kind == "qline" then ui:AddEntry("qline", QLINE_H, r) else ui:AddEntry("item", ITEM_H, r) end
+				end
 			end
 		end
 	end
@@ -3934,6 +4054,7 @@ end
 local Dungeons = InstanceMode({
 	key = "dungeons",
 	tab = "Dungeons",
+	heading = "Dungeons",
 	icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
 	allLabel = "All dungeons",
 	groupUnit = "dungeon",
@@ -3956,9 +4077,10 @@ local Dungeons = InstanceMode({
 		return d.name, d.minLevel .. "-" .. d.maxLevel, "", level >= d.minLevel and level <= d.maxLevel,
 			nil, K.DifficultyColor(math.floor((d.minLevel + d.maxLevel) / 2))
 	end,
-	-- under its name: its levels, colored by how hard it is for you
+	-- under its name: its levels, colored by how hard it is for you, and how many of its quests you
+	-- can work on now
 	rowSub = function(d)
-		return ns.Colorize(K.DifficultyColor(math.floor((d.minLevel + d.maxLevel) / 2)), LevelText(d))
+		return ns.Colorize(K.DifficultyColor(math.floor((d.minLevel + d.maxLevel) / 2)), LevelText(d)) .. K.TodoMark(d)
 	end,
 	about = function()
 		return "Classic loot plus Forever's new drops, from Wowhead, wowtbc.gg, warcraft.wiki.gg and Mobalytics (" ..
@@ -3969,6 +4091,7 @@ local Dungeons = InstanceMode({
 local Raids = InstanceMode({
 	key = "raids",
 	tab = "Raids",
+	heading = "Raids",
 	icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
 	allLabel = "All raids",
 	groupUnit = "raid",
@@ -3989,16 +4112,42 @@ local Raids = InstanceMode({
 		end
 		return r.name, tostring(r.size or ""), tag, level >= r.minLevel and level <= r.maxLevel, color
 	end,
-	-- under its name: its size, and Classic for the ones Forever hasn't announced
+	-- under its name: its size, Classic for the ones Forever hasn't announced, and how many of its
+	-- quests you can work on now
 	rowSub = function(r)
 		local text = r.size and (r.size .. " players") or ""
 		if r.status == "classic" then text = text .. "   ·   " .. ns.Colorize(C.grey, "Classic") end
-		return text
+		return text .. K.TodoMark(r)
 	end,
 	about = function()
 		return "Loot from Wowhead (" .. (ns.DATA_DATE or "") .. "). Classic: not in Forever's game data."
 	end,
 })
 
-UI:RegisterMode(Dungeons)
-UI:RegisterMode(Raids)
+-- "   ·   !2": how many of an instance's quests you can work on now (Quests.lua counts them)
+function K.TodoMark(d)
+	local n = K.TodoCount and K.TodoCount(d) or 0
+	if n == 0 then return "" end
+	return "   ·   " .. ns.Colorize(C.gold, "|TInterface\\GossipFrame\\AvailableQuestIcon:0|t" .. n)
+end
+
+-- The Instances tab: the dungeons (a page per wing), then the raids. Each page has its bosses and
+-- their loot, its quests and the item sets with pieces there.
+local Instances = K.Combined({
+	key = "instances",
+	tab = "Instances",
+	icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+	listStyle = "art",
+	allLabel = "All instances",
+	groupUnit = "instance",
+	searchHint = "Search instances, e.g. gloves",
+	searchAbout = "The search looks at item names, slots, types and stats, and at quest names, quest givers and zones.",
+	noMatch = {
+		"Nothing in any dungeon or raid matches that.",
+		"Try a slot like gloves or ring, a type like dagger or plate, a stat like agility, or a quest like defias.",
+	},
+	parts = { Dungeons, Raids },
+	partOf = function(d) return d.isRaid and Raids or Dungeons end,
+	remember = "lastInstance",
+})
+UI:RegisterMode(Instances)

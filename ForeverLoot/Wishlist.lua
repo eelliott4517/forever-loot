@@ -111,7 +111,7 @@ local function Gather(filter)
 		Group(p, rows)
 	end
 
-	-- PvP vendors, as the PvP tab lists them: your side's
+	-- PvP vendors, as the Gear tab lists them: your side's
 	for _, e in ipairs(ns.PvP or {}) do
 		local rows, here = {}, {}
 		for _, sec in ipairs(e.sections) do
@@ -360,7 +360,7 @@ function Wishlist.ShowHeader(ui, h, entry)
 		if entry.minLevel then table.insert(parts, 1, K.LevelText(entry)) end
 		h.meta:SetText(table.concat(parts, "   ·   "))
 	end
-	h.about = "Right-click an item on the Dungeons, Raids or Sets tab, or a recipe on the Professions tab, to add it; " ..
+	h.about = "Right-click an item on the For You, Instances or Gear tab, or a recipe on the Professions tab, to add it; " ..
 		"right-click it here to take it off. You get a chat alert when one drops or comes up for a roll. " ..
 		"Owned: in your bags, bank or worn."
 end
@@ -387,7 +387,7 @@ function Wishlist.Render(ui, entry)
 	if shown > 0 then return end
 	if ns.Wishlist.Count() == 0 then
 		-- the header already says it's empty
-		ui:AddEntry("note", NOTE_H, { text = "Right-click any item on the Dungeons, Raids or Sets tab, or any recipe on the Professions tab, to add it." })
+		ui:AddEntry("note", NOTE_H, { text = "Right-click any item on the For You, Instances or Gear tab, or any recipe on the Professions tab, to add it." })
 	else
 		ui:AddEntry("note", NOTE_H, { text = "Nothing from here is on your wishlist anymore." })
 	end

@@ -92,7 +92,8 @@ SCENARIOS = ["quests-dm", "quests-todo", "dungeons-dm", "quests-tooltip", "dunge
              "nav-quests", "nav-filter",
              "look-wanted", "look-empty", "look-ranks", "look-classic-set",
              "use-todo-later", "use-quests-search", "use-wishlist-slots", "use-myclass-warrior", "use-prof-lw",
-             "use-prof-alchemy", "use-prof-filter", "wings-strat", "wings-sm"]
+             "use-prof-alchemy", "use-prof-filter", "wings-strat", "wings-sm",
+             "foryou", "foryou-wanted", "instances-dm", "instances-sets", "gear"]
 S = 2  # pixels per UI unit (--scale)
 
 # GlobalColor (1.60.1.70205): NORMAL_FONT_COLOR FFD200, DISABLED_FONT_COLOR 808080, TOOLTIP_DEFAULT_BACKGROUND_COLOR 171730
@@ -601,6 +602,43 @@ elseif SCENARIO:match("^use%-prof") then
 		local n = 0
 		HoverRow("recipe", function(r) n = n + 1; return n == 3 end)
 	end
+elseif SCENARIO == "foryou" or SCENARIO == "foryou-wanted" then
+	-- the window's first page: the dungeons at your level, the first open to what it has for you
+	if SCENARIO == "foryou-wanted" then
+		ns.Wishlist.Toggle(ItemNamed("Cruel Barb"))
+		ns.Wishlist.Toggle(ItemNamed("Smite's Mighty Hammer"))
+	end
+	OpenTab("home")
+	UI:Select(UI.modes.home.Entries()[1])
+	assert(Has("y:DM"), "no For You section y:DM for The Deadmines")
+	UI.sections["y:DM"] = true
+	UI:Refresh()
+	for _, e in ipairs(UI.entries) do
+		if e.data and e.data.id == "y:DM" then UI.loot:ScrollTo(e.y - 8) end
+	end
+elseif SCENARIO == "instances-dm" or SCENARIO == "instances-sets" then
+	-- the Deadmines page: its quests (The Defias Brotherhood open) or its item sets, scrolled to them
+	OpenTab("instances")
+	UI:Select(DM)
+	local section = SCENARIO == "instances-dm" and "d:DM:quests" or "d:DM:sets"
+	UI.sections[section] = true
+	UI:Refresh()
+	if SCENARIO == "instances-dm" then
+		assert(Has("q:DM:166"), "no section q:DM:166 for The Defias Brotherhood")
+		UI.sections["q:DM:166"] = true
+		UI:Refresh()
+	end
+	for _, e in ipairs(UI.entries) do
+		if e.data and e.data.id == section then UI.loot:ScrollTo(e.y) end
+	end
+	UI.list:ScrollTo(0)
+	UI:ShowSelectedRow()
+elseif SCENARIO == "gear" then
+	-- the Gear tab: PvP and Item sets under their headings, the Defias Leather set open
+	OpenTab("gear")
+	UI:Select(ns.Sets[1])
+	UI.list:ScrollTo(0)
+	UI:ShowSelectedRow()
 else
 	error("no scenario " .. tostring(SCENARIO))
 end

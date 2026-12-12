@@ -109,10 +109,10 @@ check(total > 800, "raid loot entries (" .. total .. ")")
 local UI, K, C = ns.UI, ns.UIKit, ns.COLORS
 UI:Toggle()
 check(UI.frame:IsShown(), "window opens")
-check(table.concat(UI.modeOrder, ",") == "dungeons,raids,quests,sets,pvp,professions,wishlist", "tabs: " .. table.concat(UI.modeOrder, ","))
+check(table.concat(UI.modeOrder, ",") == "home,instances,gear,professions,wishlist", "tabs: " .. table.concat(UI.modeOrder, ","))
 local tabLabels = {}
 for _, t in ipairs(UI.tabs) do tabLabels[#tabLabels + 1] = t.tooltipText end
-check(table.concat(tabLabels, ",") == "Dungeons,Raids,Quests,Sets,PvP,Professions,Wishlist", "tab names " .. table.concat(tabLabels, ","))
+check(table.concat(tabLabels, ",") == "For You,Instances,Gear,Professions,Wishlist", "tab names " .. table.concat(tabLabels, ","))
 for _, t in ipairs(UI.tabs) do
 	check(t.label.text == t.tooltipText, "tab " .. t.key .. " shows its name")
 	check(t.selected == (t.key == UI.mode) and t.open[1]:IsShown() == t.selected and t.closed[1]:IsShown() ~= t.selected,
@@ -139,13 +139,14 @@ local function RowFor(entry)
 	for _, row in ipairs(ShownRows()) do if row.entry == entry then return row end end
 end
 -- Every section starts collapsed. This opens them level by level (a wing, then its bosses),
--- leaving the quests closed unless `quests` is set.
+-- leaving the quests and item sets closed unless `quests` is set.
 local function OpenAll(quests)
 	for _ = 1, 5 do
 		local n = #UI.sectionIds
 		for _, id in ipairs(UI.sectionIds) do
-			-- (a dungeon's Quests section is d:<key>:quests, each quest in it d:<key>:q:<id>)
-			if quests or not (id:find("^d:[^:]+:quests$") or id:find("^d:[^:]+:q:")) then UI:SectionState()[id] = true end
+			-- (an instance's Quests section is d:<key>:quests, each quest in it q:<key>:<id>; its item
+			-- sets d:<page>:sets)
+			if quests or not (id:find("^d:[^:]+:quests$") or id:find("^q:") or id:find(":sets$")) then UI:SectionState()[id] = true end
 		end
 		UI:Refresh()
 		if #UI.sectionIds == n then break end
@@ -153,10 +154,20 @@ local function OpenAll(quests)
 end
 
 UI:SetMode("raids")
-check(UI.mode == "raids", "Raids tab opens")
-check(UI.listLabel == nil and ShownRows()[1].style == "art", "the raid list has pictures, no headings")
-local rows = ShownRows()
-check(#rows == 9, "one row per raid (" .. #rows .. ")")
+check(UI.mode == "instances" and UI:Part() == "raids", "/fl raids opens the Instances tab on a raid")
+local function Heading(text)
+	for _, row in ipairs(ShownRows()) do
+		if row.entry and row.entry.heading == text then return row end
+	end
+end
+check(ShownRows()[1].style == "heading" and ShownRows()[1].name.text == "Dungeons" and Heading("Raids") ~= nil,
+	"the list has a Dungeons heading, then a Raids heading")
+check(Heading("Raids").style == "heading" and not Heading("Raids"):IsMouseEnabled(), "a heading isn't a row you can click")
+local rows = {}
+for _, row in ipairs(ShownRows()) do
+	if row.entry and row.entry.isRaid then rows[#rows + 1] = row end
+end
+check(#rows == 9 and rows[1].style == "art", "one row per raid, with pictures (" .. #rows .. ")")
 check(rows[1] and rows[1].entry == R.BARROW and not rows[1].sub.text:find("New", 1, true), "Barrow Deeps first, with no New tag")
 check(rows[1] and rows[1].sub.text == "10 players", "raid size in the list")
 local mcRow, onyRow = RowFor(R.MC), RowFor(R.ONY)
@@ -176,7 +187,7 @@ for _, r in ipairs(ns.Raids) do
 	-- section stays closed)
 	local wings = 0
 	for _, e in ipairs(UI.entries) do
-		if e.kind == "wing" and e.data.id ~= "d:" .. r.key .. ":quests" then wings = wings + 1 end
+		if e.kind == "wing" and e.data.id ~= "d:" .. r.key .. ":quests" and e.data.id ~= "d:" .. r.key .. ":sets" then wings = wings + 1 end
 	end
 	if wings == 0 then
 		check(Count("boss") == #r.bosses, ("boss rows %s: %d vs %d"):format(r.name, Count("boss"), #r.bosses))
@@ -249,7 +260,7 @@ local bucket = ns.db.learned.MC and ns.db.learned.MC["npc:11502"]
 check(bucket and bucket.items[299002] == 1, "loot recorded under Ragnaros")
 UI:SetMode("dungeons")
 UI:Toggle()
-check(UI.mode == "raids" and UI.current == R.MC, "opening inside Molten Core jumps to its raid page")
+check(UI.mode == "instances" and UI.current == R.MC, "opening inside Molten Core jumps to its raid page")
 OpenAll()
 local seen = false
 for _, e in ipairs(UI.entries) do
@@ -330,7 +341,7 @@ local sawDefias = false
 for _, e in ipairs(bars) do if e.data.quest == defias then sawDefias = true end end
 check(sawDefias, "The Defias Brotherhood is listed")
 check(#Entries("item") == 0, "each quest starts collapsed")
-UI:ToggleSection("d:DM:q:166")
+UI:ToggleSection("q:DM:166")
 local rewardRow = false
 for _, e in ipairs(UI.entries) do
 	if e.kind == "item" and e.data.itemID == 6087 then rewardRow = true end
@@ -404,7 +415,9 @@ for _, e in ipairs(Entries("boss")) do if e.data.tag and e.data.tag:find(" of ",
 check(tagged, "boss bars say how many items the filter left")
 UI:Search("chest")
 for _, g in ipairs(UI.searchGroups or {}) do
-	for _, r in ipairs(g.rows) do check(K.UsableBy(r.itemID, "MAGE"), "search respects My class: " .. r.itemID) end
+	for _, r in ipairs(g.rows) do
+		if r.itemID then check(K.UsableBy(r.itemID, "MAGE"), "search respects My class: " .. r.itemID) end
+	end
 end
 UI:ClearSearch()
 UI:ToggleFilter("myClass")
@@ -431,7 +444,20 @@ check(not UI.toggles.myClass:IsShown(), "no loot filters on the Wishlist")
 UI:SetMode("professions")
 check(UI.toggles.myClass:IsShown(), "loot filters on Professions")
 UI:SetMode("dungeons")
-check(UI.toggles.myClass:IsShown() and UI.toggles.hideClassic:IsShown(), "loot filters on Dungeons")
+check(UI.toggles.myClass:IsShown() and UI.toggles.hideClassic:IsShown(), "loot filters on Instances")
+UI:SetMode("home")
+check(UI.toggles.myClass:IsShown(), "and on For You")
+
+-- the list rows of one part of a tab
+local function PartRows(test)
+	local out = {}
+	for _, row in ipairs(ShownRows()) do
+		if row.entry and not row.entry.heading and test(row.entry) then out[#out + 1] = row end
+	end
+	return out
+end
+local function IsSet(e) return e.pieces ~= nil end
+local function IsPvP(e) return e.pieces == nil end
 
 -- Sets
 check(#ns.Sets > 20, "item sets (" .. #ns.Sets .. ")")
@@ -442,8 +468,9 @@ for _, st in ipairs(ns.Sets) do
 end
 check(valor and valor.name == "Battlegear of Valor" and #valor.pieces == 8 and #valor.bonuses > 0, "Battlegear of Valor")
 UI:SetMode("sets")
-check(UI.mode == "sets" and ShownRows()[1].style == nil, "Sets tab, a plain list")
-check(#ShownRows() == #ns.Sets, "one row per set (" .. #ShownRows() .. ")")
+check(UI.mode == "gear" and UI:Part() == "sets", "/fl sets opens the Gear tab on a set")
+check(ShownRows()[1].name.text == "PvP" and PartRows(IsSet)[1].style == "icon", "Gear: PvP, then the sets, with icons")
+check(#PartRows(IsSet) == #ns.Sets, "one row per set (" .. #PartRows(IsSet) .. ")")
 UI:Select(valor)
 check(UI.header.name.text == "Battlegear of Valor" and UI.header.meta.text:find("8 pieces", 1, true), "set header: " .. UI.header.meta.text)
 for _, st in ipairs(ns.Sets) do
@@ -465,18 +492,19 @@ MOCK.class = { "Mage", "MAGE", 8 }
 UI:BuildList()
 check(valorRow and not RowFor(valor).isMarked, "but not a Mage")
 UI:ToggleFilter("myClass")
-check(RowFor(valor) == nil and #ShownRows() < #ns.Sets, "My class hides sets a Mage can't wear")
+check(RowFor(valor) == nil and #PartRows(IsSet) < #ns.Sets, "My class hides sets a Mage can't wear")
 UI:ToggleFilter("myClass")
 MOCK.class = { "Warrior", "WARRIOR", 1 }
 UI:Search("valor")
 check((UI.searchTotal or 0) >= 8, "set search finds the Valor pieces by set name (" .. tostring(UI.searchTotal) .. ")")
 UI:ClearSearch()
 SlashCmdList.FOREVERLOOT("sets")
-check(UI.mode == "sets", "/fl sets")
+check(UI.mode == "gear" and UI:Part() == "sets", "/fl sets")
 
 -- PvP: Premier gear, its upgrades, rank rewards and the battleground quartermasters
 SlashCmdList.FOREVERLOOT("pvp")
-check(UI.mode == "pvp" and #ShownRows() == #ns.PvP and ShownRows()[1].style == "icon", "/fl pvp, a list with icons")
+check(UI.mode == "gear" and UI:Part() == "pvp" and #PartRows(IsPvP) == #ns.PvP and PartRows(IsPvP)[1].style == "icon",
+	"/fl pvp, a list with icons")
 for _, e in ipairs(ns.PvP) do
 	for _, s in ipairs(e.sections) do
 		check(s.side == 1 or s.side == 2, "a PvP section has a side: " .. e.name .. " " .. s.name)
@@ -544,7 +572,7 @@ end
 ----------------------------------------------------------------------
 UI:SetMode("dungeons")
 local pages = K.DungeonPages()
-check(#ShownRows() == #pages, "Dungeons tab lists every dungeon, or each of its wings")
+check(#ShownRows() == #pages + #ns.Raids + 2, "Instances lists every dungeon, or each of its wings, then the raids")
 for _, d in ipairs(pages) do
 	UI:Select(d)
 	check(UI.current == d and UI.header.name.text == d.name, "select dungeon " .. d.name)
@@ -562,7 +590,9 @@ for key, n in pairs(wingPages) do
 		UI:Select(page)
 		local wings, bosses, own = 0, 0, 0
 		for _, e in ipairs(UI.entries) do
-			if e.kind == "wing" and not e.data.id:find(":quests$") and not e.data.id:find(":recorded$") then wings = wings + 1 end
+			if e.kind == "wing" and not e.data.id:find(":quests$") and not e.data.id:find(":recorded$") and not e.data.id:find(":sets$") then
+				wings = wings + 1
+			end
 		end
 		for _, b in ipairs(page.bosses) do
 			if b.wing == page.wing then own = own + 1 elseif b.wing then bosses = bosses + 1 end
@@ -593,9 +623,11 @@ local seen, twice = {}, nil
 for _, g in ipairs(UI.searchGroups) do
 	for _, r in ipairs(g.rows) do
 		-- (Dire Maul has two quests with one name and the same rewards)
-		local k = r.itemID .. "|" .. tostring(r.from) .. "|" .. tostring(r.place and (r.place.quest and r.place.quest.id or r.place.boss))
-		if seen[k] then twice = k end
-		seen[k] = true
+		if r.itemID then
+			local k = r.itemID .. "|" .. tostring(r.from) .. "|" .. tostring(r.place and (r.place.quest and r.place.quest.id or r.place.boss))
+			if seen[k] then twice = k end
+			seen[k] = true
+		end
 	end
 end
 check(twice == nil, "a wing's search results aren't listed twice " .. tostring(twice))
@@ -606,14 +638,17 @@ check(UI.mode == "professions" and #ShownRows() > 0 and #UI.entries > 0, "Profes
 UI:SetMode("wishlist")
 check(UI.mode == "wishlist", "Wishlist tab")
 
--- 1.7: the Quests tab. Every page renders with every quest open, as each status.
-SlashCmdList.FOREVERLOOT("quests")
-check(UI.mode == "quests" and #ShownRows() == 1 + #ns.Dungeons + #ns.Raids, "/fl quests: the to-do page, then every instance")
+-- 2.0: an instance's quests are on its page. Every page renders with every section open.
+SlashCmdList.FOREVERLOOT("dungeons")
 for _, e in ipairs(UI:Mode().Entries()) do
-	UI:Select(e)
-	for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
-	UI:Refresh()
-	check(UI.current == e and UI.header.name.text == e.name, "Quests page " .. e.name)
+	if not e.heading then
+		UI:Select(e)
+		for _ = 1, 3 do
+			for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
+			UI:Refresh()
+		end
+		check(UI.current == e and UI.header.name.text == e.name, "page with every section open: " .. e.name)
+	end
 end
 MOCK.questsDone[65], MOCK.questLog[132] = true, "complete"
 UI:Select(ns.DungeonByKey.DM)
@@ -626,9 +661,11 @@ for _, info in pairs(ns.QuestInfo) do if info.from and info.from[5] then pinned 
 check(pinned > 500, "quest givers have map spots (" .. pinned .. ")")
 
 SlashCmdList.FOREVERLOOT("raids")
-check(UI.mode == "raids", "/fl raids")
+check(UI.mode == "instances" and UI:Part() == "raids", "/fl raids")
 SlashCmdList.FOREVERLOOT("dungeons")
-check(UI.mode == "dungeons", "/fl dungeons")
+check(UI.mode == "instances" and UI:Part() == "dungeons", "/fl dungeons")
+SlashCmdList.FOREVERLOOT("you")
+check(UI.mode == "home", "/fl you")
 SlashCmdList.FOREVERLOOT("help")
 local helped = false
 for _, m in ipairs(MOCK.printed) do if m:find("/fl raids", 1, true) then helped = true end end

@@ -2536,7 +2536,7 @@ ns.PvPVendors = {
 	[263570] = { "Creeg Bothunk", 2, 1413, 65, 34.4 },
 }
 
--- The PvP tab: kind "honor" (Premier gear), "upgrade" (what the Seals make of it), "rank" (rank
+-- The Gear tab's PvP lists: kind "honor" (Premier gear), "upgrade" (what the Seals make of it), "rank" (rank
 -- rewards) or "rep" (a battleground's quartermasters, sections by standing: 5 Friendly .. 8 Exalted).
 -- A section is one side's: side, then class (ItemSparse class bits), rank, standing, faction, vendor(s).
 ns.PvP = {

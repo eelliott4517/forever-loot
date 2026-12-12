@@ -41,17 +41,22 @@ MOCK.Fire("ADDON_LOADED", "ForeverLoot")
 MOCK.Fire("PLAYER_LOGIN")
 local UI = ns.UI
 check(ns.db and ns.minimapButton, "boots and makes the minimap button")
-check(table.concat(UI.modeOrder, ",") == "dungeons,raids,quests,sets,pvp,professions,wishlist", "all seven tabs registered in order", table.concat(UI.modeOrder, ","))
+check(table.concat(UI.modeOrder, ",") == "home,instances,gear,professions,wishlist", "all five tabs registered in order", table.concat(UI.modeOrder, ","))
 local function tab(key)
 	for _, t in ipairs(UI.tabs or {}) do if t.key == key then return t end end
 end
 
 ---------------------------------------------------------------- helpers
--- Every row the Dungeons (or Raids) search can list: boss drops, then the quest rewards
--- your faction, race and class can get
+-- Every row the Instances search can list: boss drops, then the quest rewards your faction, race
+-- and class can get, in every dungeon and raid
 local function rowsWhere(pred, list)
 	local n = 0
-	for _, d in ipairs(list or ns.Dungeons) do
+	if not list then
+		list = {}
+		for _, d in ipairs(ns.Dungeons) do list[#list + 1] = d end
+		for _, r in ipairs(ns.Raids) do list[#list + 1] = r end
+	end
+	for _, d in ipairs(list) do
 		for _, b in ipairs(d.bosses) do
 			for _, id in ipairs(b.loot) do
 				if pred(ns.Items[id], id, b, d) then n = n + 1 end
@@ -91,13 +96,14 @@ local function listRows()
 	return out
 end
 -- Every section starts collapsed. This opens them level by level (a wing, then its bosses),
--- leaving a dungeon's quests closed unless `quests` is set.
+-- leaving an instance's quests and item sets closed unless `quests` is set.
 local function openAll(quests)
 	for _ = 1, 5 do
 		local n = #UI.sectionIds
 		for _, id in ipairs(UI.sectionIds) do
-			-- (a dungeon's Quests section is d:<key>:quests, each quest in it d:<key>:q:<id>)
-			if quests or not (id:find("^d:[^:]+:quests$") or id:find("^d:[^:]+:q:")) then UI:SectionState()[id] = true end
+			-- (an instance's Quests section is d:<key>:quests, each quest in it q:<key>:<id>; its item
+			-- sets d:<page>:sets)
+			if quests or not (id:find("^d:[^:]+:quests$") or id:find("^q:") or id:find(":sets$")) then UI:SectionState()[id] = true end
 		end
 		UI:Refresh()
 		if #UI.sectionIds == n then break end
@@ -120,11 +126,13 @@ local newItems = rowsWhere(function(e) return e[4] == 1 or e[4] == 3 or e[1]:fin
 ---------------------------------------------------------------- open (dungeons)
 SlashCmdList.FOREVERLOOT("")
 UI.loot._h = 422
-check(UI.frame:IsShown() and UI.mode == "dungeons", "/fl opens the Dungeons tab")
+check(UI.frame:IsShown() and UI.mode == "home" and tab("home").selected, "/fl opens on For You")
+tab("instances"):Click()
 -- (at 25: Shadowfang Keep, 22-30, is the one whose middle level is nearest)
-check(UI.current and UI.current.key == "SFK", "opens on the dungeon at your level nearest its middle", UI.current and UI.current.key)
+check(UI.mode == "instances" and UI.current and UI.current.key == "SFK", "Instances opens on the dungeon at your level nearest its middle",
+	UI.current and UI.current.key)
 UI:Select(ns.DungeonByKey.RFC)
-check(#listRows() == #ns.UIKit.DungeonPages(), "list shows every dungeon, or each of its wings", #listRows())
+check(#listRows() == #ns.UIKit.DungeonPages() + #ns.Raids + 2, "list shows every dungeon, or each of its wings, then the raids", #listRows())
 check(UI.header.wowhead == nil and not UI.header.clear:IsShown(), "no Wowhead button, and no Clear search outside a search")
 check(#entries("item") == 0 and #entries("boss") == #UI.current.bosses, "RFC lists its bosses, collapsed", #entries("item"))
 openAll()
@@ -132,25 +140,31 @@ openAll()
 local inView = 0
 for _, e in ipairs(entries("item")) do if e.y <= UI.loot:GetHeight() + 60 then inView = inView + 1 end end
 check(#entries("item") == 12 and inView > 0 and #painted("item") == inView, "opened, RFC shows its 12 drops", #entries("item") .. ", " .. inView)
-check(tab("dungeons").selected and not tab("raids").selected, "Dungeons tab is highlighted")
-check(UI.listLabel == nil and listRows()[1].style == "art" and listRows()[1].art:GetTexture() == ns.InstanceArt[listRows()[1].entry.key][1],
-	"no list label; each dungeon has its picture")
+check(tab("instances").selected and not tab("home").selected, "Instances tab is highlighted")
+check(listRows()[1].style == "heading" and listRows()[1].name:GetText() == "Dungeons" and listRows()[2].style == "art"
+	and listRows()[2].art:GetTexture() == ns.InstanceArt[listRows()[2].entry.key][1],
+	"a Dungeons heading; each dungeon has its picture")
 
 ---------------------------------------------------------------- dungeon search
 local n = search("gloves")
-check(UI:IsSearching() and UI.listKey == "dungeons:search", "typing switches to search mode")
-check(n == gloves and UI.searchTotal == gloves, "\"gloves\" finds every Hands drop plus glove patterns", n .. " vs " .. gloves)
+check(UI:IsSearching() and UI.listKey == "instances:search", "typing switches to search mode")
+-- (the total counts quests named for gloves too)
+check(n == gloves and UI.searchTotal >= gloves and UI.searchTotal < gloves + 5, "\"gloves\" finds every Hands drop plus glove patterns",
+	n .. " vs " .. gloves)
 local allRow = listRows()[1]
-check(allRow.entry == nil and allRow.name:GetText() == "All dungeons" and allRow.count:GetText() == tostring(gloves),
-	"list starts with All dungeons and the total")
+check(allRow.entry == nil and allRow.name:GetText() == "All instances" and allRow.count:GetText() == tostring(UI.searchTotal),
+	"list starts with All instances and the total")
 local sum = 0
 for i, r in ipairs(listRows()) do if i > 1 then sum = sum + tonumber(r.count:GetText()) end end
-check(sum == gloves, "per-dungeon counts add up", sum)
+check(sum == UI.searchTotal, "per-instance counts add up", sum)
 check(UI.header.clear:IsShown(), "search results have the Clear search button")
 local itemsPainted = painted("item")
 check(#itemsPainted > 0 and #itemsPainted < 30, "only the rows in view get widgets", #itemsPainted)
 for _, row in ipairs(itemsPainted) do
-	assert(row.sourceText and row.source:IsShown() and not row.pct:IsShown(), "rows show the boss column")
+	-- (a quest's rewards are under its line, without one)
+	if not (row.entry.place and row.entry.place.quest) then
+		assert(row.sourceText and row.source:IsShown() and not row.pct:IsShown(), "rows show the boss column")
+	end
 end
 check(search("glove") == gloves and search("GLOVES") == gloves and search("hands") == hands, "singular and caps agree; \"hands\" is the slot only")
 
@@ -183,12 +197,17 @@ local second = listRows()[2]
 second:Click()
 local focus = second.entry
 local expect
-for _, g in ipairs(UI.searchGroups) do if g.entry == focus then expect = #g.rows end end
-check(UI.filter.focus == focus and #entries("item") == expect, "clicking a dungeon narrows results to it")
+for _, g in ipairs(UI.searchGroups) do
+	if g.entry == focus then
+		expect = 0
+		for _, r in ipairs(g.rows) do if r.itemID then expect = expect + 1 end end
+	end
+end
+check(UI.filter.focus == focus and #entries("item") == expect, "clicking a dungeon narrows results to it", #entries("item") .. " vs " .. tostring(expect))
 search("gloves")
 listRows()[2]:Click()
 UI.header.clear:Click()
-check(not UI:IsSearching() and UI.listKey == "dungeons:entries" and UI.current == focus, "Clear search opens the dungeon you narrowed to")
+check(not UI:IsSearching() and UI.listKey == "instances:entries" and UI.current == focus, "Clear search opens the dungeon you narrowed to")
 check(UI.searchBox:GetText() == "" and UI.searchBox.Instructions:IsShown(), "search box reset with its hint back")
 
 local a, b, c = search("two hand sword"), search("two-handed sword"), search("2h sword")
@@ -198,7 +217,8 @@ check(search("new") == newItems, "\"new\" lists everything new in Forever", UI.s
 
 -- No more 300-row cap: everything is listed, but only what's in view is drawn
 local wide = search("st")
-check(wide > 300 and wide == UI.searchTotal, "broad searches list every match", wide)
+-- (the total counts the quests found by name too)
+check(wide > 300 and wide <= UI.searchTotal, "broad searches list every match", wide)
 local firstPainted = painted("item")[1].entry.itemID
 UI.loot:ScrollTo(UI.loot:GetVerticalScrollRange())
 local lastEntry = entries("item")[#entries("item")]
@@ -235,20 +255,26 @@ local graveyard = 0
 for _, b in ipairs(smDungeon.bosses) do if b.wing == "Graveyard" or b.trash then graveyard = graveyard + 1 end end
 check(UI.current.name == "Scarlet Monastery Graveyard" and #entries("boss") == graveyard and #entries("item") == 0,
 	"Scarlet Monastery Graveyard lists its own bosses and the trash, collapsed", #entries("boss") .. " vs " .. graveyard)
-check(#entries("wing") == 1 and entries("wing")[1].data.id == "d:SM:quests", "a wing page has no wing headers, only its quests")
+do
+	local sections = {}
+	for _, e in ipairs(entries("wing")) do sections[#sections + 1] = e.data.id end
+	check(table.concat(sections, ",") == "d:SM:quests" or table.concat(sections, ",") == "d:SM:quests,d:SM:Graveyard:sets",
+		"a wing page has no wing headers, only its quests (and its item sets)", table.concat(sections, ","))
+end
 check(UI.header.meta:GetText():find("Levels 26-36", 1, true) and UI.header.link:IsShown(),
 	"its header has the wing's levels and the link to the dungeon's quests", UI.header.meta:GetText())
 UI.header.link:Click()
-check(UI.mode == "quests" and UI.current == smDungeon, "the link opens Scarlet Monastery on the Quests tab")
+check(UI.mode == "instances" and UI.current == smDungeon.pages[1] and UI.sections["d:SM:quests"] and #entries("quest") > 0,
+	"the link opens the page's Quests section")
 UI:GoBack()
-check(UI.mode == "dungeons" and UI.current == smDungeon.pages[1], "Back returns to the Graveyard")
+check(UI.mode == "instances" and UI.current == smDungeon.pages[1], "Back returns to the Graveyard")
 for _, d in ipairs(ns.UIKit.DungeonPages()) do UI:Select(d); openAll(true) end
 check(true, "every dungeon view renders, every section open")
 wipe(UI.sections)   -- back to everything collapsed
 
 ---------------------------------------------------------------- professions tab
 tab("professions"):Click()
-check(UI.mode == "professions" and tab("professions").selected and not tab("dungeons").selected, "Professions tab switches and highlights")
+check(UI.mode == "professions" and tab("professions").selected and not tab("instances").selected, "Professions tab switches and highlights")
 check(#listRows() == #ns.Professions and #ns.Professions == 11, "list shows the 11 professions", #listRows())
 check(listRows()[1].style == "icon" and listRows()[1].art:GetTexture() == listRows()[1].entry.icon, "each profession has its icon")
 check(UI.current and UI.current.name == "Leatherworking", "opens on your best crafting profession, not Skinning", UI.current and UI.current.name)
@@ -449,9 +475,9 @@ check(UI.searchTotal == consumables and consumables > 100, "Slot: Consumable lis
 
 -- Switching tabs keeps the search words but drops a filter the other tab lacks
 search("gloves")
-tab("dungeons"):Click()
+tab("instances"):Click()
 openAll()
-check(UI.mode == "dungeons" and UI.filter.slot == nil and UI.searchBox:GetText() == "gloves" and #entries("item") == gloves,
+check(UI:Part() == "dungeons" and UI.filter.slot == nil and UI.searchBox:GetText() == "gloves" and #entries("item") == gloves,
 	"back on Dungeons the Consumable filter drops and gloves still search")
 tab("professions"):Click()
 openAll()
@@ -494,10 +520,10 @@ wipe(UI.sections)   -- back to everything collapsed
 
 ---------------------------------------------------------------- wishlist
 local function chatHas(text) return (MOCK.chat[#MOCK.chat] or ""):find(text, 1, true) ~= nil end
-check(#UI.tabs == 7 and tab("wishlist").tooltipText == "Wishlist", "there's a Wishlist tab")
+check(#UI.tabs == 5 and tab("wishlist").tooltipText == "Wishlist", "there's a Wishlist tab")
 
 -- Right-click a dungeon drop
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI:ClearSearch()
 UI:Select(ns.DungeonByKey.DM)
 openAll()
@@ -586,7 +612,7 @@ check(UI.searchTotal == 1 and #entries("recipe") == 1, "the search box searches 
 UI:ClearSearch()
 
 -- "wanted" finds wishlist items on the other tabs
-tab("dungeons"):Click()
+tab("instances"):Click()
 check(search("wanted") == 1, "\"wanted\" finds your wishlist drops on the Dungeons tab")
 UI.searchBox:Type("")
 
@@ -631,7 +657,7 @@ check(UI.mode == "wishlist", "/fl wishlist opens the tab")
 
 ---------------------------------------------------------------- slash commands and show/hide
 SlashCmdList.FOREVERLOOT("dungeons")
-check(UI.mode == "dungeons", "/fl dungeons")
+check(UI:Part() == "dungeons", "/fl dungeons")
 SlashCmdList.FOREVERLOOT("professions")
 check(UI.mode == "professions", "/fl professions")
 SlashCmdList.FOREVERLOOT("copper")
@@ -642,9 +668,9 @@ check(UI.mode == "professions" and UI.searchBox:GetText() == "copper", "reopenin
 MOCK.instance = { "The Deadmines", "party", 1, "", 5, 0, false, 36 }
 UI.frame:Hide()
 UI:Show()
-check(UI.mode == "dungeons" and UI.current.key == "DM" and not UI:IsSearching(), "walking into a dungeon jumps to it")
+check(UI:Part() == "dungeons" and UI.current.key == "DM" and not UI:IsSearching(), "walking into a dungeon jumps to it")
 MOCK.instance = { "Elwynn Forest", "none", 0, "", 0, 0, false, 0 }
-check(ns.db.mode == "dungeons", "the tab is remembered")
+check(ns.db.mode == "instances", "the tab is remembered")
 SlashCmdList.FOREVERLOOT("help")
 check(MOCK.chat[#MOCK.chat]:find("forget", 1, true), "/fl help prints help")
 UI.filterButtons.kind:OpenMenu()
@@ -655,11 +681,15 @@ check(not UI.filterButtons.kind:IsMenuOpen(), "closing the window closes an open
 local function wipeFilters() ns.char.filters.myClass, ns.char.filters.hideClassic = false, false end
 wipeFilters()
 SlashCmdList.FOREVERLOOT("raids")
-check(UI.frame:IsShown() and UI.mode == "raids" and tab("raids").selected, "/fl raids opens the Raids tab")
-check(#listRows() == #ns.Raids, "the list shows every raid", #listRows())
-check(listRows()[1].sub:GetText():find(ns.Raids[1].size .. " players", 1, true), "raid rows show the raid size", listRows()[1].sub:GetText())
+check(UI.frame:IsShown() and UI:Part() == "raids" and tab("instances").selected, "/fl raids opens a raid on the Instances tab")
+do
+	local raidRows = {}
+	for _, r in ipairs(listRows()) do if r.entry.isRaid then raidRows[#raidRows + 1] = r end end
+	check(#raidRows == #ns.Raids, "the list shows every raid", #raidRows)
+	check(raidRows[1].sub:GetText():find(ns.Raids[1].size .. " players", 1, true), "raid rows show the raid size", raidRows[1].sub:GetText())
+end
 local classicRow
-for _, r in ipairs(listRows()) do if r.entry.status == "classic" then classicRow = r break end end
+for _, r in ipairs(listRows()) do if r.entry.isRaid and r.entry.status == "classic" then classicRow = r break end end
 check(classicRow and classicRow.sub:GetText():find(ns.Colorize(ns.COLORS.grey, "Classic"), 1, true), "Classic raids are tagged Classic in grey")
 check(UI.current == ns.Raids[1], "below 60 it opens on the first raid", UI.current and UI.current.key)
 check(UI.toggles.myClass:IsShown() and UI.toggles.hideClassic:IsShown(), "the loot filters show on the Raids tab")
@@ -674,8 +704,8 @@ check(UI.header.meta:GetText():find("20 players", 1, true), "a new raid shows it
 	UI.header.meta:GetText())
 UI.searchBox:Type("")
 UI:SetFilter("slot", "trinket")
-local raidTrinkets = rowsWhere(function(e) return e[3] == "Trinket" end, ns.Raids)
-check(UI.searchTotal == raidTrinkets and raidTrinkets > 20, "Slot: Trinket lists every raid trinket", UI.searchTotal .. " vs " .. raidTrinkets)
+local raidTrinkets = rowsWhere(function(e) return e[3] == "Trinket" end)
+check(UI.searchTotal == raidTrinkets and raidTrinkets > 20, "Slot: Trinket lists every dungeon and raid trinket", UI.searchTotal .. " vs " .. raidTrinkets)
 UI:SetFilter("slot", nil)
 for _, r in ipairs(ns.Raids) do UI:Select(r); openAll(true) end
 check(true, "every raid view renders, every section open")
@@ -688,7 +718,7 @@ for _, d in ipairs(ns.Dungeons) do
 	for _, q in ipairs(d.quests or {}) do n[q.side] = n[q.side] + 1 end
 	if n[1] > 0 and n[2] > 0 then qd, sideCount = d, n break end
 end
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI:ClearSearch()
 MOCK.faction = "Alliance"
 UI:Select(qd)
@@ -711,7 +741,7 @@ local qTip = MOCK.TooltipText()
 check(qTip:find(qEntry.data.quest.name, 1, true) and (qTip:find("Alliance only", 1, true) or qTip:find("Alliance and Horde", 1, true)),
 	"a quest's tooltip names it and its side")
 qRow:GetScript("OnLeave")(qRow)
-check(qTip:find("Click to see where it starts and its rewards.", 1, true) and not qTip:find("Wowhead", 1, true),
+check(qTip:find("Click to see where it starts, the quests before it and its rewards.", 1, true) and not qTip:find("Wowhead", 1, true),
 	"its tooltip says a click opens it, and nothing about Wowhead")
 local qRewards = #(qEntry.data.quest.choices or {}) + #(qEntry.data.quest.rewards or {})
 check(#entries("item") == 0, "each quest starts collapsed")
@@ -797,14 +827,18 @@ check(UI.searchTotal < gloves and cantGloves == 0, "searches follow the filters 
 UI:ClearSearch()
 tab("wishlist"):Click()
 check(not UI.toggles.myClass:IsShown(), "the Wishlist tab has no loot filters")
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI.toggles.myClass:Click()
 UI.toggles.hideClassic:Click()
 check(not ns.char.filters.myClass and not ns.char.filters.hideClassic and #entries("item") == allItems, "turning both off brings everything back")
 
 ---------------------------------------------------------------- 1.6.0: sets
 SlashCmdList.FOREVERLOOT("sets")
-check(UI.mode == "sets" and #listRows() == #ns.Sets and listRows()[1].style == nil, "/fl sets lists every set, plain", #listRows())
+do
+	local setRows = {}
+	for _, r in ipairs(listRows()) do if r.entry.pieces then setRows[#setRows + 1] = r end end
+	check(UI:Part() == "sets" and #setRows == #ns.Sets and setRows[1].style == "icon", "/fl sets lists every set, with icons", #setRows)
+end
 local defias = ns.Sets[1]
 check(UI.current == defias and UI.header.name:GetText() == defias.name, "a rogue opens on the first set it can wear", UI.current and UI.current.name)
 local meta = UI.header.meta:GetText()
@@ -1324,12 +1358,12 @@ check(not ns.PinQuestGiver(gryan) and MOCK.waypoint == nil and (MOCK.chat[#MOCK.
 	"a map that takes no pins gets none, and chat says where instead")
 MOCK.noPins = {}
 
--- The Dungeons tab: each quest's mark, status and where it starts, with a pin button
-tab("dungeons"):Click()
+-- An instance's page: each quest's mark, status and where it starts, with a pin button
+tab("instances"):Click()
 UI:ClearSearch()
 UI:Select(dm)
 UI.sections["d:DM:quests"] = true
-UI.sections["d:DM:q:166"] = true
+UI.sections["q:DM:166"] = true
 UI:Refresh()
 local defiasEntry, defiasLine
 for i, e in ipairs(UI.entries) do
@@ -1347,9 +1381,16 @@ for _, w in ipairs(painted("qline")) do if w.entry == defiasLine.data then line 
 check(bar and bar.icon._texture == "Interface\\GossipFrame\\AvailableQuestIcon" and bar.icon._desaturated == true,
 	"a locked quest's mark is a grey !")
 check(bar and bar.tag:GetText():find("6 quests first", 1, true), "its tag says how many quests come first", bar and bar.tag:GetText())
-check(line and line.text:GetText() == "Starts: Gryan Stoutmantle, Westfall" and line.right:GetText() == "6 quests before it"
-	and line.pin:IsShown(), "the line says who starts it, where, and how many quests come before it",
-	line and (tostring(line.text:GetText()) .. " | " .. tostring(line.right:GetText())))
+check(line and line.text:GetText() == "Starts: Gryan Stoutmantle, Westfall" and line.pin:IsShown(),
+	"the line says who starts it and where", line and tostring(line.text:GetText()))
+do
+	local chainLine
+	for i, e in ipairs(UI.entries) do
+		if e == defiasLine then chainLine = UI.entries[i + 1] end
+	end
+	check(chainLine and chainLine.kind == "qline" and chainLine.data.text == "Before it, in order: 6 quests",
+		"then how many quests come before it", chainLine and chainLine.data.text)
+end
 bar:GetScript("OnEnter")(bar)
 local tip = MOCK.TooltipText()
 check(tip:find("Starts: Gryan Stoutmantle, Westfall", 1, true) and tip:find("6 quests before it.", 1, true)
@@ -1374,28 +1415,33 @@ for _, w in ipairs(painted("quest")) do if w.entry.quest and w.entry.quest.id ==
 check(bar.icon._atlas == nil and bar.icon._crop == nil, "a mark that was a check doesn't keep the check's crop")
 resetQuests()
 
--- The line opens the Quests tab on the dungeon, the quest open and scrolled to
-for _, w in ipairs(painted("qline")) do if w.entry == defiasLine.data then line = w end end
-UI:Refresh()
-UI.loot:ScrollTo(defiasEntry.y)
-for _, w in ipairs(painted("qline")) do if w.entry.name == "The Defias Brotherhood" and w.entry.click then line = w end end
-line:Click()
-check(UI.mode == "quests" and UI.current == dm and tab("quests").selected, "clicking the line opens the Quests tab on the dungeon")
-check(not UI:IsCollapsed("q:DM:166") and UI.loot:GetVerticalScroll() > 0, "with that quest open and scrolled to")
+-- A quest opened from another tab (For You, a search) opens on its instance's page, its Quests
+-- section and the quest open and scrolled to
+UI:SetMode("professions")
+UI:OpenQuest(dm, 166)
+check(UI.mode == "instances" and UI.current == dm and tab("instances").selected, "a quest opens on its dungeon's page")
+check(not UI:IsCollapsed("d:DM:quests") and not UI:IsCollapsed("q:DM:166") and UI.loot:GetVerticalScroll() > 0,
+	"with that quest open and scrolled to")
+UI:GoBack()
+check(UI.mode == "professions", "and Back returns")
+tab("instances"):Click()
+UI:Select(dm)
 
----------------------------------------------------------------- 1.7.0: the Quests tab
-local qrows = listRows()
-check(#qrows == 1 + #ns.Dungeons + #ns.Raids and qrows[1].entry.isTodo and qrows[1].name:GetText() == "Quests you can do",
-	"the list is the to-do page, then every dungeon and raid", #qrows)
-check(listRows()[1].style == "art" and UI.toggles.myClass:IsShown(), "dungeon pictures, and the loot filters (for rewards)")
-local heads = entries("qhead")
+---------------------------------------------------------------- 2.0.0: an instance's quests, on its page
+-- (the Quests tab's lists moved to each instance's page, and its to-do page to For You)
+UI:Select(dm)
+UI.sections["d:DM:quests"] = true
+UI:Refresh()
+for _, e in ipairs(entries("quest")) do UI.sections[e.data.id] = true end
+UI:Refresh()
+local heads = entries("quest")
 local allianceQuests = 0
 for _, q in ipairs(dm.quests) do if q.side ~= 2 then allianceQuests = allianceQuests + 1 end end
-check(#heads == allianceQuests, "one header per quest an Alliance rogue can take", #heads .. " vs " .. allianceQuests)
+check(#heads == allianceQuests, "one bar per quest an Alliance rogue can take", #heads .. " vs " .. allianceQuests)
 local defiasDetail = {}
 local inDefias = false
 for _, e in ipairs(UI.entries) do
-	if e.kind == "qhead" then inDefias = e.data.quest.id == 166 elseif inDefias then defiasDetail[#defiasDetail + 1] = e end
+	if e.kind == "quest" then inDefias = e.data.quest.id == 166 elseif inDefias then defiasDetail[#defiasDetail + 1] = e end
 end
 local stepLines, startLine, rewardsLine = 0, nil, nil
 for _, e in ipairs(defiasDetail) do
@@ -1411,11 +1457,12 @@ local rewardCount = #(defiasQuest.choices or {}) + #(defiasQuest.rewards or {})
 local itemsAfter = 0
 for _, e in ipairs(defiasDetail) do if e.kind == "item" then itemsAfter = itemsAfter + 1 end end
 check(rewardsLine and itemsAfter == rewardCount, "and its rewards", itemsAfter .. " vs " .. rewardCount)
-check(UI.header.meta:GetText():find(allianceQuests .. " quests", 1, true), "the header counts the quests", UI.header.meta:GetText())
+check(UI.header.link:IsShown() and UI.header.link.text:GetText() == "Quests (" .. allianceQuests .. ")",
+	"the header's link counts the quests", UI.header.link.text:GetText())
 local hordeOnly = 0
 for _, q in ipairs(dm.quests) do if q.side == 2 then hordeOnly = hordeOnly + 1 end end
 local otherNote = false
-for _, e in ipairs(entries("note")) do if (e.data.text or ""):find("for another faction", 1, true) then otherNote = true end end
+for _, e in ipairs(entries("note")) do if (e.data.text or ""):find("for the Horde", 1, true) then otherNote = true end end
 check(hordeOnly == 0 or otherNote, "a note counts the quests for others")
 -- A step row's tooltip and click
 local stepEntry
@@ -1440,9 +1487,12 @@ check(step65 and step65.data.right == "Turn in: Wiley the Black, Redridge Mounta
 	"a step in your log points at who takes it in", step65 and step65.data.right)
 resetQuests()
 
--- The to-do page: what you can do now, everywhere
-UI:Select(qrows[1].entry)
-check(#entries("qline") == 0 and #entries("wing") > 0, "the to-do page's instances start collapsed")
+-- For You: what you can do now, in the dungeons at your level
+SlashCmdList.FOREVERLOOT("you")
+local nowBand = UI:Mode().Entries()[1]
+UI:Select(nowBand)
+check(UI.mode == "home" and nowBand.key == "now" and #entries("qline") == 0 and #entries("wing") > 0,
+	"For You's dungeons start collapsed")
 openAll()
 local todoLines = entries("qline")
 local nextDefias = false
@@ -1451,7 +1501,7 @@ for i, e in ipairs(todoLines) do
 		nextDefias = true
 	end
 end
-check(nextDefias, "the to-do page lists The Defias Brotherhood with its next step")
+check(nextDefias, "For You lists The Defias Brotherhood with its next step")
 local step65Line
 for _, e in ipairs(todoLines) do if e.data.questID == 65 then step65Line = e.data end end
 check(step65Line and step65Line.right == "Gryan Stoutmantle, Westfall" and step65Line.giver == QI[65].from,
@@ -1459,32 +1509,43 @@ check(step65Line and step65Line.right == "Gryan Stoutmantle, Westfall" and step6
 -- A quest in your log that's ready to turn in points at who takes it in
 for _, id in ipairs({ 65, 132, 135, 141, 142, 155 }) do MOCK.questsDone[id] = true end
 MOCK.questLog[166] = "complete"
-UI:Select(qrows[1].entry)
+UI:Select(nowBand)
 openAll()
 local turnIn
 for _, e in ipairs(entries("qline")) do if e.data.questID == 166 then turnIn = e.data end end
 check(turnIn and turnIn.status == "active" and turnIn.right == "Turn in: Gryan Stoutmantle, Westfall" and turnIn.giver == (QI[166].to or QI[166].from)
 	and type(turnIn.rightColor) == "table" and type(turnIn.rightColor[1]) == "number", "a quest ready to turn in says where", turnIn and turnIn.right)
 MOCK.questLog[166] = true
-UI:Select(qrows[1].entry)
+UI:Select(nowBand)
 openAll()
 for _, e in ipairs(entries("qline")) do if e.data.questID == 166 then turnIn = e.data end end
 check(turnIn and turnIn.right == "In your log" and type(turnIn.rightColor) == "table" and type(turnIn.rightColor[1]) == "number",
 	"one still in progress says it's in your log", turnIn and tostring(turnIn.right))
+turnIn = nil
+for _, e in ipairs(entries("qline")) do if e.data.questID == 166 then turnIn = e end end
+UI.loot:ScrollTo(turnIn.y)
+for _, w in ipairs(painted("qline")) do
+	if w.entry == turnIn.data then w:Click() break end
+end
+check(UI.mode == "instances" and UI.current == dm and not UI:IsCollapsed("q:DM:166"), "clicking a quest on For You opens it on its dungeon's page")
+UI:GoBack()
+check(UI.mode == "home" and UI.current == nowBand, "and Back returns to For You")
 resetQuests()
-UI:Select(qrows[1].entry)
-openAll()
-check(UI.header.name:GetText() == "Quests you can do" and UI.header.meta:GetText():find(" in ", 1, true),
+UI:Select(nowBand)
+check(UI.header.name:GetText() == "At your level" and UI.header.meta:GetText():find("quests", 1, true),
 	"its header counts them", UI.header.meta:GetText())
 MOCK.level = 60
-UI:Select(qrows[1].entry)
+UI:BuildList()
+UI:Select(UI:Mode().Entries()[1])
 openAll()
 local rfcListed = false
 for _, e in ipairs(entries("wing")) do if e.data.text == "Ragefire Chasm" then rfcListed = true end end
-check(not rfcListed and UI.header.note:GetText():find("grey quest", 1, true), "at 60 the grey low-level quests are left out, and counted")
+check(not rfcListed, "at 60 the low-level dungeons aren't For You's")
+MOCK.level = 25
 resetQuests()
 
--- Searching quests: by quest giver, by zone, by reward slot
+-- Searching quests on the Instances tab: by quest giver, by zone, by reward slot
+tab("instances"):Click()
 UI.searchBox:Type("gryan")
 openAll()
 local found166 = false
@@ -1496,12 +1557,13 @@ check(UI.searchTotal > 0, "zones are searchable too")
 UI.searchBox:Type("")
 ns.char.filters.myClass, ns.char.filters.hideClassic = false, false
 UI:SetFilter("slot", "finger")
+UI:SetFilter("focus", nil)   -- (picked on a page it looks there first; All instances)
 -- the quests an Alliance Human rogue can take
 local ringQuests = 0
 for _, list in ipairs({ ns.Dungeons, ns.Raids }) do
 	for _, d in ipairs(list) do
 		for _, q in ipairs(d.quests or {}) do
-			if ns.QuestStatus(q.id, q) ~= "other" then
+			if ns.QuestStatus(q.id, q) ~= "other" and ns.QuestOpenToMe(q) then
 				local has = false
 				for _, r in ipairs({ q.choices or {}, q.rewards or {} }) do
 					for _, id in ipairs(r) do if ns.Items[id] and ns.Items[id][3] == "Finger" then has = true end end
@@ -1511,32 +1573,37 @@ for _, list in ipairs({ ns.Dungeons, ns.Raids }) do
 		end
 	end
 end
-check(UI.searchTotal == ringQuests and ringQuests > 0, "Slot: Finger finds the quests that reward a ring", UI.searchTotal .. " vs " .. ringQuests)
+openAll()
+check(#entries("qline") == ringQuests and ringQuests > 0, "Slot: Finger finds the quests that reward a ring", #entries("qline") .. " vs " .. ringQuests)
 UI:SetFilter("slot", nil)
 UI:ClearSearch()
 -- Every instance's page renders, with each quest open
-for _, e in ipairs(UI.modes.quests.Entries()) do
+for _, e in ipairs(UI.modes.instances.Entries()) do
 	UI:Select(e)
-	for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
-	UI:Refresh()
+	for _ = 1, 3 do
+		for _, id in ipairs(UI.sectionIds) do UI.sections[id] = true end
+		UI:Refresh()
+	end
 end
-check(true, "every page of the Quests tab renders with its quests open")
--- In a dungeon, the Quests tab opens on it
+check(true, "every instance page renders with its quests open")
+wipe(UI.sections)
+-- In a dungeon, the window opens on it
 UI:Hide()
 MOCK.instance = { "The Deadmines", "party", 1, "Normal", 5, 0, false, 36 }
 UI.lastAutoDungeon = nil
+UI:SetMode("home")
 UI:Show()
-check(UI.mode == "quests" and UI.current == dm, "inside a dungeon the Quests tab opens on its quests", UI.current and UI.current.key)
+check(UI.mode == "instances" and UI.current == dm, "inside a dungeon the window opens on its page", UI.current and UI.current.key)
 MOCK.instance = { "Elwynn Forest", "none", 0, "", 0, 0, false, 0 }
-tab("dungeons"):Click()
+tab("instances"):Click()
 
 ---------------------------------------------------------------- 1.7.0: one frame's work, and quests two instances list
 -- Within one frame the addon asks the game about each quest once: a level-40 character's to-do
 -- page (with every instance's list) costs a few thousand quest-log calls, not tens of thousands
 resetQuests()
 MOCK.level = 40
-SlashCmdList.FOREVERLOOT("quests")
-local todoEntry = UI.modes.quests.Entries()[1]
+SlashCmdList.FOREVERLOOT("you")
+local todoEntry = UI.modes.home.Entries()[1]
 MOCK.frozen = true
 MOCK.clock = MOCK.clock + 1
 MOCK.questCalls = 0
@@ -1544,23 +1611,26 @@ UI:Select(todoEntry)
 UI:BuildList()
 local calls = MOCK.questCalls
 MOCK.frozen = false
-check(calls > 0 and calls < 6000, "a to-do page refresh asks about each quest once a frame", calls)
+check(calls > 0 and calls < 6000, "a For You refresh asks about each quest once a frame", calls)
 -- The Thorium Brotherhood's Favor quests are in Blackrock Depths and Molten Core: listed once
 MOCK.level, MOCK.rep[59] = 60, 100
+UI:BuildList()
+todoEntry = UI.modes.home.Entries()[1]
 UI:Select(todoEntry)
 openAll(true)
 local favor = 0
 for _, e in ipairs(entries("qline")) do if e.data.questID == 6642 then favor = favor + 1 end end
-check(favor == 1, "a quest two instances list is on the to-do page once", favor)
+check(favor == 1, "a quest two instances list is on For You once", favor)
+MOCK.level = 25
 resetQuests()
 MOCK.rep = {}
-tab("dungeons"):Click()
+tab("instances"):Click()
 
 ---------------------------------------------------------------- 1.7.0: everything starts collapsed
 -- Bosses are section headers now: a click opens one to its drops, a right-click gives its
 -- Wowhead link, and shift-click opens every section, the bosses inside wings too
 -- (Naxxramas's quarters: the dungeons with wings are a page per wing since 1.17)
-tab("raids"):Click()
+UI:SetMode("raids")
 UI:ClearSearch()
 wipe(UI.sections)
 local sm = ns.DungeonByKey.NAXX
@@ -1662,9 +1732,9 @@ end)()
 -- Searching, then opening a tab for the first time, then clearing the search (the button, or by
 -- erasing the text) used to leave that search's results up, with nothing picked
 ;(function()
-for _, case in ipairs({ { "sets", function() UI:ClearSearch() end, "the Clear search button" },
+for _, case in ipairs({ { "gear", function() UI:ClearSearch() end, "the Clear search button" },
 	{ "professions", function() UI.searchBox:Type("") end, "erasing the search" } }) do
-	tab("dungeons"):Click()
+	tab("instances"):Click()
 	UI:ClearSearch()
 	UI.selected[case[1]] = nil
 	UI.searchBox:Type("gloves")
@@ -1674,7 +1744,7 @@ for _, case in ipairs({ { "sets", function() UI:ClearSearch() end, "the Clear se
 	check(not UI:IsSearching() and UI.current ~= nil and UI.header.name:GetText() == UI.current.name and not UI.header.clear:IsShown(),
 		case[3] .. " then opens the tab's own first pick", UI.header.name:GetText())
 end
-tab("dungeons"):Click()
+tab("instances"):Click()
 end)()
 
 ---------------------------------------------------------------- the October 8 review
@@ -1688,8 +1758,24 @@ end
 local function line(id)
 	for _, e in ipairs(entries("qline")) do if e.data.questID == id then return e end end
 end
-local function headStatus(id)
-	for _, e in ipairs(entries("qhead")) do if e.data.quest.id == id then return e.data.status end end
+local function questBars(d)
+	UI:Select(d)
+	UI.sections["d:" .. d.key .. ":quests"] = true
+	UI:Refresh()
+	return entries("quest")
+end
+local function headStatus(d, id)
+	for _, e in ipairs(questBars(d)) do if e.data.quest.id == id then return (ns.QuestStatus(id, e.data.quest)) end end
+end
+-- the line for a quest on For You, whichever of its bands lists it
+local function forYouLine(id)
+	SlashCmdList.FOREVERLOOT("you")
+	for _, band in ipairs(UI.modes.home.Entries()) do
+		UI:Select(band)
+		openAll(true)
+		local found = line(id)
+		if found then return found end
+	end
 end
 reset()
 
@@ -1709,26 +1795,20 @@ check(UI.header.meta:GetText():find("Your skill 140/150", 1, true), "reopening t
 leatherworking[3] = rank
 MOCK.Fire("SKILL_LINES_CHANGED")
 
--- Taking a quest's optional lead-in keeps the quest on "Quests you can do", the lead-in as its step
-SlashCmdList.FOREVERLOOT("quests")
-local todo = UI.modes.quests.Entries()[1]
-UI:Select(todo)
-openAll(true)
-check(line(2040), "(Underground Assault is on Quests you can do)")
+-- Taking a quest's optional lead-in keeps the quest on For You, the lead-in as its step
+check(forYouLine(2040), "(Underground Assault is on For You)")
 MOCK.questLog[2041] = true
-UI:Select(todo)
-openAll(true)
-local step = line(2041)
+local step = forYouLine(2041)
 check(line(2040) and step and step.data.status == "active", "with its lead-in Speak with Shoni in your log it stays, the lead-in as the next step")
 MOCK.questLog[2041] = nil
+tab("instances"):Click()
 
 -- What waits on reputation or a profession sorts after what you can take now
 reset()
 MOCK.level = 60
-UI:Select(ns.DungeonByKey.BRD)
 local waiting, inOrder, sawRep = false, true, false
-for _, e in ipairs(entries("qhead")) do
-	local s = e.data.status
+for _, e in ipairs(questBars(ns.DungeonByKey.BRD)) do
+	local s = ns.QuestStatus(e.data.quest.id, e.data.quest)
 	if s == "rep" then sawRep = true end
 	if s == "rep" or s == "skill" or s == "special" or s == "level" or s == "locked" then waiting = true
 	elseif (s == "ready" or s == "active") and waiting then inOrder = false end
@@ -1738,12 +1818,20 @@ check(sawRep and inOrder, "Blackrock Depths lists what needs Thorium Brotherhood
 -- Reputation and skills open quests on the page that's open, without another quest event
 local zg
 for _, r in ipairs(ns.Raids) do for _, q in ipairs(r.quests or {}) do if q.id == 9208 then zg = r end end end
-UI:Select(zg)
-check(headStatus(9208) == "rep", "(The Savage Guard waits on Honored with the Zandalar Tribe)", headStatus(9208))
+check(headStatus(zg, 9208) == "rep", "(The Savage Guard waits on Honored with the Zandalar Tribe)", headStatus(zg, 9208))
+local bar
+for _, e in ipairs(entries("quest")) do if e.data.quest.id == 9208 then bar = e end end
+UI.loot:ScrollTo(bar.y)
+local function barTag()
+	for _, w in ipairs(painted("quest")) do if w.entry.quest and w.entry.quest.id == 9208 then return w.tag:GetText() or "" end end
+	return ""
+end
+local before = barTag()
 MOCK.rep[270] = 9000
 MOCK.Fire("UPDATE_FACTION")
 MOCK.RunTimers()
-check(headStatus(9208) == "ready", "reaching Honored opens it on the open page", headStatus(9208))
+local after = barTag()
+check(after ~= before and headStatus(zg, 9208) == "ready", "reaching Honored opens it on the open page", before .. " -> " .. after)
 reset()
 
 -- Rewards of another class's quests aren't yours: Verigan's Fist is a Paladin quest's
@@ -1753,7 +1841,7 @@ local function tipText(itemID)
 	return table.concat(out, " | ")
 end
 check(not tipText(6953):find("Test of Righteousness", 1, true), "a Rogue's tooltip on Verigan's Fist doesn't credit the Paladin quest", tipText(6953))
-tab("dungeons"):Click()
+tab("instances"):Click()
 search("verigan")
 local credited = 0
 for _, e in ipairs(entries("item")) do if (e.data.from or ""):find("Test of Righteousness", 1, true) then credited = credited + 1 end end
@@ -1768,7 +1856,7 @@ ns.Wishlist.Toggle(6953)
 local plagueheart
 for _, st in ipairs(ns.Sets) do if st.id == 529 then plagueheart = st end end
 local function robeFrom()
-	tab("sets"):Click()
+	UI:SetMode("sets")
 	UI:Select(plagueheart)
 	openAll()
 	for _, e in ipairs(entries("item")) do if e.data.itemID == 22504 then return e.data.from or "" end end
@@ -1783,7 +1871,7 @@ reset()
 
 -- A set the filters hide isn't kept open, or opened again
 MOCK.classFile = "MAGE"
-tab("sets"):Click()
+UI:SetMode("sets")
 local plate
 for _, st in ipairs(ns.Sets) do
 	local all = #st.pieces > 0
@@ -1796,28 +1884,28 @@ check(UI.current ~= plate and UI:IsListed(UI.current) and UI.header.name:GetText
 	"ticking My class on a plate set opens one a Mage can wear", UI.current and UI.current.name)
 UI.toggles.myClass:Click()
 UI:Select(plate)
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI.toggles.myClass:Click()
-tab("sets"):Click()
+UI:SetMode("sets")
 check(UI.current ~= plate and UI:IsListed(UI.current), "and the Sets tab doesn't reopen it after My class went on elsewhere", UI.current and UI.current.name)
 UI.toggles.myClass:Click()
 reset()
 
 -- The Raids tab's Slot menu has Recipe and Other, as the Dungeons tab's does
-tab("raids"):Click()
+UI:SetMode("raids")
 local recipe = false
 for _, o in ipairs(UI.filterButtons.slot:MockOptions()) do if o.kind == "radio" and o.data == "recipe" then recipe = true end end
 UI.filterButtons.slot:CloseMenu()
 check(recipe, "the Raids tab's Slot menu offers Recipe and Other")
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI.filterButtons.slot:MockPick("recipe")
-tab("raids"):Click()
+UI:SetMode("raids")
 check(UI.filter.slot == "recipe" and UI.searchTotal and UI.searchTotal > 0, "and Slot: Recipe carries over to it", UI.searchTotal)
 UI:SetFilter("slot", nil)
 UI:ClearSearch()
 
 -- Only punctuation is nothing to search by, not a search for everything
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI.searchBox:Type("-")
 check(not UI:IsSearching() and UI.header.name:GetText() ~= "Search results", "a search of only punctuation isn't a search", UI.header.name:GetText())
 UI.searchBox:Type("")
@@ -1924,7 +2012,7 @@ end)()
 ---------------------------------------------------------------- 1.12.0: pictures, a clean page
 do
 SlashCmdList.FOREVERLOOT("")
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI:Select(ns.DungeonByKey.DM)
 -- every dungeon and raid has a picture from the client's own files
 local missing = {}
@@ -1949,21 +2037,23 @@ check(MOCK.TooltipText():find("Mobalytics", 1, true), "hovering the name shows i
 UI.header.hover:GetScript("OnLeave")(UI.header.hover)
 -- bosses: the journal's portrait, its silhouette dimmed for one it has none for, a bag for trash
 local known, unknown, trash
+UI.loot:ScrollTo(0)   -- (the page comes back where it was left)
 for _, w in ipairs(painted("boss")) do
 	if w.boss.name == "Rhahk'Zor" then known = w elseif w.boss.name == "Miner Johnson" then unknown = w end
 end
-UI.loot:ScrollTo(10000)
-for _, w in ipairs(painted("boss")) do if w.boss.name == "Trash & zone drops" then trash = w end end
 check(known and known.portrait:IsShown() and known.portrait:GetTexture() == ns.BossArt["Rhahk'Zor"] and known.portrait:GetAlpha() == 1,
 	"Rhahk'Zor shows his portrait")
 check(unknown and unknown.face:IsShown() and unknown.ring:IsShown() and not unknown.portrait:IsShown()
 	and unknown.face._portrait == ns.BossModel["Miner Johnson"] and #unknown.face._masks == 1,
 	"Miner Johnson, with no journal portrait, gets one drawn from his model, round, in a ring")
-check(trash and trash.badgeIcon:IsShown() and not trash.portrait:IsShown(), "trash drops get a bag instead")
 -- 1.13.0: each boss's level in its portrait's corner
 check(known.levelPlate:IsShown() and known.level:IsShown() and known.level:GetText() == "19" and not known.skull:IsShown(),
 	"Rhahk'Zor's portrait shows his level", known.level:GetText())
 check(unknown.levelPlate:IsShown() and unknown.level:GetText() == "19", "so does a portrait drawn from a model")
+-- (scrolling down repaints the rows: the trash row last)
+UI.loot:ScrollTo(10000)
+for _, w in ipairs(painted("boss")) do if w.boss.name == "Trash & zone drops" then trash = w end end
+check(trash and trash.badgeIcon:IsShown() and not trash.portrait:IsShown(), "trash drops get a bag instead")
 check(not trash.levelPlate:IsShown() and not trash.level:IsShown(), "trash drops have no level")
 UI:Select(ns.DungeonByKey.HOT)
 local faldrim
@@ -1987,9 +2077,9 @@ check(UI.header.wowhead == nil, "no Wowhead button")
 -- the other tabs: icons for professions, pictures for the wishlist, a plain list of sets
 tab("professions"):Click()
 check(listRows()[1].style == "icon" and listRows()[1].art:IsShown(), "professions have their icons")
-tab("sets"):Click()
-check(listRows()[1].style == nil and not listRows()[1].art:IsShown(), "sets are a plain list")
-tab("dungeons"):Click()
+UI:SetMode("sets")
+check(listRows()[1].style == "heading" and listRows()[2].style == "icon" and listRows()[2].art:IsShown(), "Gear has icons too, under headings")
+tab("instances"):Click()
 UI:Hide()
 end
 
@@ -2000,14 +2090,14 @@ local function boss(name)
 	for _, w in ipairs(painted("boss")) do if w.boss.name == name then return w end end
 end
 -- a raid boss the game shows as "??" gets the target frame's skull
-tab("raids"):Click()
+UI:SetMode("raids")
 -- (at its top: a page opens where it was left this session)
 UI:Select(ns.DungeonByKey.MC, 0)
 local lucifron = boss("Lucifron")
 check(ns.BossLevel.Lucifron == -1 and lucifron and lucifron.skull:IsShown() and lucifron.levelPlate:IsShown()
 	and not lucifron.level:IsShown(), "a raid boss shows a skull")
 -- an encounter of creatures at different levels shows the range
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI:Select(ns.DungeonByKey.BRD)
 UI.loot:ScrollTo(10000)
 check(ns.BossLevel["Ring of Law"] == "53-56", "Ring of Law's creatures run 53 to 56", tostring(ns.BossLevel["Ring of Law"]))
@@ -2061,58 +2151,17 @@ check(ns.db.bossLevels.Plunder == nil, "outside the dungeon nothing is learned")
 MOCK.units = {}
 wipe(ns.db.bossLevels)
 
--- the Quests list: the icon of every class with a quest of its own there, right of the name
+-- 2.0.0: the class icons left with the Quests tab; an instance's row counts its quests to do instead
 MOCK.questsDone, MOCK.questLog, MOCK.level, MOCK.faction, MOCK.classFile = {}, {}, 25, "Alliance", "ROGUE"
-tab("quests"):Click()
+tab("instances"):Click()
 local function row(key)
 	for _, r in ipairs(listRows()) do if r.entry and r.entry.key == key then return r end end
 end
--- the classes a row's marks show, by where each is cut from the round class icons
-local CORNERS = { ["0,0"] = "WARRIOR", ["0.25,0"] = "MAGE", ["0.49609375,0"] = "ROGUE", ["0.7421875,0"] = "DRUID",
-	["0,0.25"] = "HUNTER", ["0.25,0.25"] = "SHAMAN", ["0.49609375,0.25"] = "PRIEST", ["0.7421875,0.25"] = "WARLOCK",
-	["0,0.5"] = "PALADIN" }
-local function marks(r)
-	local out, file = {}, true
-	for _, m in ipairs(r.marks) do
-		if m:IsShown() then
-			local l, _, t = m:GetTexCoord()
-			out[#out + 1] = CORNERS[l .. "," .. t] or "?"
-			file = file and m:GetTexture() == "Interface\\TargetingFrame\\UI-Classes-Circles"
-		end
-	end
-	return file and table.concat(out, " ") or "not the round class icons"
-end
-local dire, dm, sfk = row("DIRE"), row("DM"), row("SFK")
-check(marks(sfk) == "PALADIN WARLOCK", "Shadowfang Keep shows the paladin and warlock icons", marks(sfk))
-check(marks(dire) == "WARRIOR PALADIN HUNTER ROGUE PRIEST MAGE WARLOCK DRUID",
-	"Dire Maul shows every Alliance class's icon, in the game's class order", marks(dire))
-check(marks(dm) == "", "The Deadmines, with no class quest, shows none")
-check(marks(row("todo")) == "", "nor does Quests you can do")
-check(row("ST") and marks(row("ST")) == "WARRIOR", "an Alliance player doesn't see the Horde's shaman quest in Sunken Temple", marks(row("ST")))
--- the icons sit right of the name, which gives up their width; a full grid starts level with the picture
-check(sfk.name:GetWidth() < dm.name:GetWidth(), "a name with icons beside it is narrower", sfk.name:GetWidth() .. " vs " .. dm.name:GetWidth())
-local _, _, _, x1, y1 = dire.marks[1]:GetPoint(1)
-local _, _, _, x3 = dire.marks[3]:GetPoint(1)
-local _, _, _, _, y7 = dire.marks[7]:GetPoint(1)
-local _, _, _, nameX = dire.name:GetPoint(1)
-check(x1 > nameX + dire.name:GetWidth() - 90 and x3 > x1 and y1 == 0 and y7 < y1 and not dire.marks[9],
-	"Dire Maul's eight icons are a grid of three lines at the right, starting level with the picture")
--- My class keeps only your class's icon, and turning it off brings the rest back
-UI.toggles.myClass:Click()
-check(marks(row("DIRE")) == "ROGUE" and marks(row("SFK")) == "" and marks(row("BRD")) == "ROGUE",
-	"with My class on, only the rogue icon shows, and only where rogues have a quest", marks(row("DIRE")))
-UI.toggles.myClass:GetScript("OnEnter")(UI.toggles.myClass)
-check(MOCK.TooltipText():find("only your class's icon", 1, true), "the My class tooltip on the Quests tab says so")
-UI.toggles.myClass:GetScript("OnLeave")(UI.toggles.myClass)
-UI.toggles.myClass:Click()
-check(marks(row("DIRE")) == "WARRIOR PALADIN HUNTER ROGUE PRIEST MAGE WARLOCK DRUID", "with it off, every class's again")
-MOCK.faction = "Horde"
-MOCK.race = { "Orc", "Orc", 2 }
-MOCK.classFile = "WARLOCK"
-UI:BuildList()
-check(marks(row("SFK")) == "WARLOCK" and marks(row("ST")) == "WARRIOR SHAMAN", "a Horde player sees the Horde's", marks(row("ST")))
-tab("dungeons"):Click()
-check(#listRows()[1].marks == 0 or not listRows()[1].marks[1]:IsShown(), "the Dungeons list has no class icons")
+local todoDM = ns.UIKit.TodoCount(ns.DungeonByKey.DM)
+check(todoDM > 0 and row("DM").sub:GetText():find("AvailableQuestIcon:0|t" .. todoDM, 1, true),
+	"the Deadmines row counts its quests to do", row("DM").sub:GetText())
+check(not row("MC").sub:GetText():find("AvailableQuestIcon", 1, true), "Molten Core, with none at 25, has no count")
+check(#row("DM").marks == 0 or not row("DM").marks[1]:IsShown(), "and no class icons")
 MOCK.questsDone, MOCK.questLog, MOCK.level, MOCK.faction, MOCK.classFile = {}, {}, 25, "Alliance", "ROGUE"
 MOCK.race = { "Human", "Human", 1 }
 UI:Hide()
@@ -2235,7 +2284,7 @@ tab("wishlist"):Click()
 check(not UI.specButton:IsShown(), "no spec dropdown on the Wishlist")
 
 -- Pawn's arrow, for an upgrade it vouches for
-tab("raids"):Click()
+UI:SetMode("raids")
 UI:Select(mc)
 openAll()
 local first = painted("item")[1]
@@ -2526,9 +2575,12 @@ local level, faction = MOCK.level, MOCK.faction
 MOCK.level, MOCK.faction, MOCK.classFile = 25, "Alliance", "ROGUE"
 ns.db.lastPvP, UI.selected.pvp = nil, nil
 SlashCmdList.FOREVERLOOT("pvp")
-check(UI.mode == "pvp" and #listRows() == 7 and #ns.PvP == 7, "/fl pvp lists Premier gear, upgrades, rank rewards and four battlegrounds", #listRows())
+local pvpRows = {}
+for _, r in ipairs(listRows()) do if r.entry and r.entry.sections then pvpRows[#pvpRows + 1] = r end end
+check(UI:Part() == "pvp" and #pvpRows == 7 and #ns.PvP == 7 and listRows()[1].name:GetText() == "PvP",
+	"/fl pvp lists Premier gear, upgrades, rank rewards and four battlegrounds, under PvP", #pvpRows)
 check(UI.current and UI.current.key == "AB", "at 25 it opens on the newest battleground you can join", UI.current and UI.current.key)
-check(listRows()[1].art:GetTexture() ~= nil, "the list has icons")
+check(pvpRows[1].art:GetTexture() ~= nil, "the list has icons")
 
 -- the data: every item bundled and priced, every epic piece made from a blue piece and a Seal
 local missing, unpriced, bad = {}, {}, {}
@@ -2619,12 +2671,22 @@ MOCK.faction = "Horde"
 check(tip(19323):find("PvP: Frostwolf Clan = Exalted", 1, true), "and the Frostwolf Clan for the Horde", tip(19323))
 check(tip(272457):find("PvP: Lady Palanseer = 9,000 Honor · 15 AV", 1, true), "a Premier piece's tooltip says its price", tip(272457))
 
--- search: your side's pieces only
-tab("pvp"):Click()
-check(search("magus") == 16, "a Horde search for magus finds the 8 blue and 8 epic mage pieces", #entries("item"))
+-- search: your side's pieces only (the Gear tab finds set pieces too: the PvP lists' only here)
+local function pvpHits(text)
+	search(text)
+	local n = 0
+	for _, g in ipairs(UI.searchGroups) do
+		if g.entry.sections then
+			for _, r in ipairs(g.rows) do if r.itemID then n = n + 1 end end
+		end
+	end
+	return n
+end
+UI:SetMode("pvp")
+check(pvpHits("magus") == 16, "a Horde search for magus finds the 8 blue and 8 epic mage pieces")
 UI:ClearSearch()
 MOCK.faction = "Alliance"
-check(search("magus") == 0, "and an Alliance one finds none", #entries("item"))
+check(pvpHits("magus") == 0, "and an Alliance one finds none")
 UI:ClearSearch()
 
 -- the Premier sets are on the Sets tab, priced
@@ -2632,7 +2694,7 @@ MOCK.faction = "Horde"
 local regalia
 for _, st in ipairs(ns.Sets) do for _, id in ipairs(st.pieces) do if id == 272457 then regalia = st end end end
 check(regalia and regalia.name == "Champion's Regalia", "Champion's Regalia is on the Sets tab", regalia and regalia.name)
-tab("sets"):Click()
+UI:SetMode("sets")
 UI:Select(regalia)
 openAll()
 local priced = 0
@@ -2649,13 +2711,13 @@ ns.Wishlist.Toggle(272457)
 -- every view renders, every section open, for each side and for neither
 for _, f in ipairs({ "Alliance", "Horde", false }) do
 	MOCK.faction = f or nil
-	tab("pvp"):Click()
+	UI:SetMode("pvp")
 	for _, e in ipairs(ns.PvP) do UI:Select(e); openAll() end
 end
 check(true, "every PvP view renders for either side or none")
 MOCK.level, MOCK.faction = level, faction
 wipe(UI.sections)
-tab("dungeons"):Click()
+tab("instances"):Click()
 end)()
 
 ---------------------------------------------------------------- 1.16.0: navigation
@@ -2706,9 +2768,9 @@ local all = true
 for _, e in ipairs(entries("item")) do if not (e.data.place and e.data.place.boss == "Edwin VanCleef") then all = false end end
 check(#entries("item") == #vancleef.loot and all, "\"vancleef\" lists his drops", #entries("item"))
 search("strat")
-local strat = true
-for _, g in ipairs(UI.searchGroups) do if g.entry.key ~= "STRAT" then strat = false end end
-check(#UI.searchGroups == 3 and strat, "\"strat\" lists Stratholme's: each wing's, and what drops in either", #UI.searchGroups)
+local strat = 0
+for _, g in ipairs(UI.searchGroups) do if g.entry.key == "STRAT" then strat = strat + 1 end end
+check(strat == 3, "\"strat\" lists Stratholme's: each wing's, and what drops in either", strat)
 
 -- a search result goes to where it comes from: its boss opened, the row in view and lit
 search("vancleef")
@@ -2717,7 +2779,7 @@ local r = itemRow(ARMOR)
 check(r and hover(r):find("Click: go to Edwin VanCleef", 1, true), "a search result's tooltip says where a click goes")
 r:Click()
 local e = entryOf("item", function(x) return x.data.itemID == ARMOR end)
-check(UI.mode == "dungeons" and UI.current == dm and not UI:IsSearching() and UI.sections[BOSS_ID] and e,
+check(UI:Part() == "dungeons" and UI.current == dm and not UI:IsSearching() and UI.sections[BOSS_ID] and e,
 	"clicking it opens Edwin VanCleef on The Deadmines' page")
 local opened = {}
 for id, on in pairs(UI.sections) do if on then opened[#opened + 1] = id end end
@@ -2730,25 +2792,25 @@ local depth = #UI.backStack
 itemRow(ARMOR):Click()
 check(#UI.backStack == depth and UI.lastURL and UI.lastURL.url:find("item=" .. ARMOR, 1, true), "and a click there gives it")
 UI.header.back:Click()
-check(UI:IsSearching() and UI.filter.text == "vancleef" and UI.mode == "dungeons" and #entries("item") == #vancleef.loot
+check(UI:IsSearching() and UI.filter.text == "vancleef" and UI:Part() == "dungeons" and #entries("item") == #vancleef.loot
 	and UI.loot:GetVerticalScroll() == scroll and not UI.header.back:IsShown(), "Back comes back to the same results, opened as they were")
 
 -- a set's piece, and an item on the wishlist
 UI:ClearSearch()
 local defias
 for _, st in ipairs(ns.Sets) do for _, id in ipairs(st.pieces) do if id == ARMOR then defias = st end end end
-tab("sets"):Click()
+UI:SetMode("sets")
 UI:Select(defias)
 itemRow(ARMOR):Click()
-check(UI.mode == "dungeons" and UI.current == dm and UI.sections[BOSS_ID], "a set piece goes to its boss")
+check(UI:Part() == "dungeons" and UI.current == dm and UI.sections[BOSS_ID], "a set piece goes to its boss")
 UI:GoBack()
-check(UI.mode == "sets" and UI.current == defias, "and Back to the set")
+check(UI:Part() == "sets" and UI.current == defias, "and Back to the set")
 ns.Wishlist.Toggle(ARMOR)
 tab("wishlist"):Click()
 openAll()
 check(hover(itemRow(ARMOR)):find("Click: go to Edwin VanCleef", 1, true), "a wishlist row says where it goes")
 itemRow(ARMOR):Click()
-check(UI.mode == "dungeons" and UI.current == dm, "and goes there")
+check(UI:Part() == "dungeons" and UI.current == dm, "and goes there")
 ns.Wishlist.Toggle(ARMOR)
 wipe(UI.backStack)
 
@@ -2764,7 +2826,7 @@ for _, d in ipairs(ns.Dungeons) do
 	end
 end
 check(UI:Reveal(questItem) and UI.current == questD and UI.sections["d:" .. questD.key .. ":quests"]
-	and UI.sections["d:" .. questD.key .. ":q:" .. (quest.id or quest.name)] and itemRow(questItem), "a quest reward opens its quest", questItem)
+	and UI.sections["q:" .. questD.key .. ":" .. (quest.id or quest.name)] and itemRow(questItem), "a quest reward opens its quest", questItem)
 local crafted, recipe, prof
 for _, p in ipairs(ns.Professions) do
 	for _, rec in ipairs(p.recipes) do
@@ -2795,7 +2857,7 @@ wipeFilters()
 UI:LootFiltersChanged()
 
 -- PvP: an epic upgrade goes to its Seal, a Seal to your class's upgrade
-tab("pvp"):Click()
+UI:SetMode("pvp")
 UI:Select(ns.PvP[2])
 openAll()
 local vest
@@ -2804,36 +2866,41 @@ local epic = vest.items[1]
 local seal = ns.PvPUpgrade[epic][2]
 check(hover(itemRow(epic)):find("Click: go to " .. ns.ItemDisplay(seal), 1, true), "an epic upgrade's tooltip names its Seal")
 itemRow(epic):Click()
-check(UI.mode == "pvp" and UI.current == ns.PvP[3] and itemRow(seal), "clicking it goes to the Seal")
+check(UI:Part() == "pvp" and UI.current == ns.PvP[3] and itemRow(seal), "clicking it goes to the Seal")
 itemRow(seal):Click()
 local here = entryOf("item", function(x) return ns.PvPUpgrade[x.data.itemID] and ns.PvPUpgrade[x.data.itemID][2] == seal end)
 check(UI.current == ns.PvP[2] and here and UI.sections["pvp:UPGRADES:1:" .. vest.name], "and the Seal back to the rogue's upgrade")
 wipe(UI.backStack)
 
--- a quest from the Quests tab's search comes back to it
-tab("quests"):Click()
-search("strat")
-check(#UI.searchGroups == 1 and UI.searchGroups[1].entry.key == "STRAT", "the Quests tab's \"strat\" lists Stratholme's quests")
-local qline = row("qline", function() return true end)
+-- a quest found by a search comes back to it
+tab("instances"):Click()
+search("stratholme")
+local qline = row("qline", function(w) return w.entry.questID ~= nil end)
+for _, e in ipairs(UI.entries) do
+	if not qline and e.kind == "qline" and e.data.questID then UI.loot:ScrollTo(e.y); qline = row("qline", function(w) return w.entry == e.data end) end
+end
+check(qline ~= nil, "a search lists the quests it finds by name")
+local qid = qline.entry.questID
 qline:Click()
-check(not UI:IsSearching() and UI.current == ns.DungeonByKey.STRAT and UI.header.back:IsShown(), "a quest opens on its page")
+check(not UI:IsSearching() and UI.current and UI.header.back:IsShown()
+	and UI.sections["q:" .. (UI.current.parent or UI.current).key .. ":" .. qid], "a quest opens on its page")
 UI.header.back:Click()
-check(UI:IsSearching() and UI.filter.text == "strat", "and Back comes back to the search")
+check(UI:IsSearching() and UI.filter.text == "stratholme", "and Back comes back to the search")
 UI:ClearSearch()
 
 -- the header links an instance's loot and its quests
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI:Select(dm)
 local link = UI.header.link
 local mine = 0
-for _, q in ipairs(dm.quests) do if ns.QuestStatus(q.id, q) ~= "other" then mine = mine + 1 end end
+for _, q in ipairs(dm.quests) do if ns.QuestStatus(q.id, q) ~= "other" and ns.QuestOpenToMe(q) then mine = mine + 1 end end
 check(link:IsShown() and link.text:GetText() == "Quests (" .. mine .. ")", "The Deadmines' header links its quests", link.text:GetText())
+UI.loot:ScrollTo(0)
 link:Click()
-check(UI.mode == "quests" and UI.current == dm and link:IsShown() and link.text:GetText() == "Loot", "which links back to its loot")
-link:Click()
-check(UI.mode == "dungeons" and UI.current == dm, "and goes there")
-UI:GoBack(); UI:GoBack()
-check(UI.mode == "dungeons" and UI.current == dm and not UI.header.back:IsShown(), "Back goes back through both")
+check(UI:Part() == "dungeons" and UI.current == dm and UI.sections["d:DM:quests"] and UI.loot:GetVerticalScroll() > 0,
+	"which opens them on the page, scrolled to")
+UI:GoBack()
+check(UI:Part() == "dungeons" and UI.current == dm and not UI.header.back:IsShown(), "Back goes back")
 UI:Select(ns.DungeonByKey.HOT)
 search("gloves")
 check(not UI.header.link:IsShown(), "search results have no link")
@@ -2847,15 +2914,16 @@ UI:Select(ns.DungeonByKey.RFC)
 check(UI.loot:GetVerticalScroll() == 0, "another page opens at its top")
 UI:Select(ns.DungeonByKey.BRD)
 check(UI.loot:GetVerticalScroll() == 300, "a page opens where it was left", UI.loot:GetVerticalScroll())
-tab("raids"):Click()
-tab("dungeons"):Click()
+tab("professions"):Click()
+tab("instances"):Click()
 check(UI.current == ns.DungeonByKey.BRD and UI.loot:GetVerticalScroll() == 300, "a tab switch keeps it too")
 search("gloves")
 UI:ClearSearch()
 check(UI.loot:GetVerticalScroll() == 300, "and a search", UI.loot:GetVerticalScroll())
 
 -- the tab and each tab's page are this character's
-check(ns.char.place.mode == "dungeons" and ns.char.place.lastDungeon == "BRD" and ns.char.place.seeded, "the character keeps its tab and page")
+check(ns.char.place.mode == "instances" and ns.char.place.lastInstance == "dungeons" and ns.char.place.lastDungeon == "BRD" and ns.char.place.seeded,
+	"the character keeps its tab and page")
 
 -- the list moves to the open entry when it isn't in view, and stays put when it is
 UI.list:ScrollTo(0)
@@ -2978,7 +3046,7 @@ local RATE_COLUMN, WANTED_COLUMN = 40 + 6, 120 + 10
 
 -- one right edge
 check(K.TEXT_RIGHT == -28, "one right edge for every row's right text", K.TEXT_RIGHT)
-tab("dungeons"):Click()
+tab("instances"):Click()
 UI:Select(ns.DungeonByKey.SM)
 local wing = painted("wing")[1]
 check(wing and rightX(wing.levels) == K.TEXT_RIGHT, "a wing's levels end at it", wing and rightX(wing.levels))
@@ -3009,7 +3077,7 @@ end
 check(typesFixed, "an item's type is 96 wide (more if it needs it), so the tags before it line up")
 
 -- Molten Core: its rates in their column, Classic said once
-tab("raids"):Click()
+UI:SetMode("raids")
 UI:Select(ns.DungeonByKey.MC)
 UI:SectionState()["d:MC:b:" .. ns.DungeonByKey.MC.bosses[1].name] = true
 UI:Refresh()
@@ -3074,7 +3142,7 @@ wipe(Group.members)
 ns.db.chars["Altmage-MockRealm"] = nil
 
 -- a boss the filters leave empty: dimmed, no plus, doesn't open
-tab("dungeons"):Click()
+tab("instances"):Click()
 ns.char.filters.myClass = true
 local empty
 for _, d in ipairs(ns.Dungeons) do
@@ -3100,7 +3168,7 @@ for _, r in ipairs(listRows()) do
 end
 check(counted, "a search's match count sits under the name, at the right, and the name keeps its width")
 UI:ClearSearch()
-tab("sets"):Click()
+UI:SetMode("sets")
 local narrow = true
 for _, r in ipairs(listRows()) do if r.levels:GetWidth() == 44 then narrow = false end end
 check(narrow, "the Sets list's level column is only as wide as the level")
@@ -3135,7 +3203,7 @@ check(allClassic and #painted("item") > 0 and said == 0, "an all-Classic set's p
 
 -- PvP
 MOCK.level, MOCK.faction, MOCK.classFile = 60, "Alliance", "ROGUE"
-tab("pvp"):Click()
+UI:SetMode("pvp")
 UI:Select(ns.PvP[1])
 check(UI.header.meta:GetText() == "Level 55   ·   Honor and Marks of Honor", "Premier gear's header", UI.header.meta:GetText())
 local plates, gaps = entries("wing"), true
@@ -3230,13 +3298,13 @@ wipe(UI.sections)
 -- the PvP search knows what's on your wishlist
 ns.Wishlist.Toggle(272457)
 MOCK.faction = "Horde"
-tab("pvp"):Click()
+UI:SetMode("pvp")
 check(search("wanted") == 1, "a PvP search for wanted finds your wishlisted piece", #entries("item"))
 UI:ClearSearch()
 ns.Wishlist.Toggle(272457)
 MOCK.level, MOCK.faction = level, faction
 wipe(UI.sections)
-tab("dungeons"):Click()
+tab("instances"):Click()
 end)()
 
 ---------------------------------------------------------------- 1.16.0: use
@@ -3316,11 +3384,12 @@ check(K.QuestTag(byID[168]):find("Stormwind City", 1, true) and not K.QuestTag(b
 	"a quest to pick up names the zone it starts in", K.QuestTag(byID[168]))
 check(K.QuestTag(byID[373]):find("From an item", 1, true), "or that an item starts it", K.QuestTag(byID[373]))
 check(K.QuestTag(byID[166]):find("6 quests first", 1, true), "other statuses keep their words", K.QuestTag(byID[166]))
-SlashCmdList.FOREVERLOOT("quests")
 UI:Select(dm)
+UI.sections["d:DM:quests"] = true
+UI:Refresh()
 local ready, readyOrder = {}, true
-for _, e in ipairs(entries("qhead")) do
-	if e.data.status == "ready" then ready[#ready + 1] = e.data end
+for _, e in ipairs(entries("quest")) do
+	if ns.QuestStatus(e.data.quest.id, e.data.quest) == "ready" then ready[#ready + 1] = e.data end
 end
 local function zoneRank(d)
 	local from = QI[d.quest.id] and QI[d.quest.id].from
@@ -3330,89 +3399,138 @@ for i = 2, #ready do
 	local a, b = ready[i - 1], ready[i]
 	if zoneRank(a) > zoneRank(b) or (zoneRank(a) == zoneRank(b) and (a.quest.level or 0) > (b.quest.level or 0)) then readyOrder = false end
 end
-check(#ready >= 4 and readyOrder and ready[1].right == "Stormwind City" and ready[#ready].right == "From an item",
-	"on the Quests tab ready quests sort by start zone, then level", #ready > 0 and ready[1].right)
+check(#ready >= 4 and readyOrder and K.QuestTag(ready[1].quest):find("Stormwind City", 1, true)
+	and K.QuestTag(ready[#ready].quest):find("From an item", 1, true),
+	"ready quests sort by start zone, then level", #ready > 0 and K.QuestTag(ready[1].quest))
 local head
-for _, w in ipairs(painted("qhead")) do if w.quest and w.quest.id == 168 then head = w end end
+for _, e in ipairs(entries("quest")) do if e.data.quest.id == 168 then UI.loot:ScrollTo(e.y) end end
+for _, w in ipairs(painted("quest")) do if w.entry.quest and w.entry.quest.id == 168 then head = w end end
 head:GetScript("OnEnter")(head)
 check(MOCK.TooltipText():find("Available", 1, true), "its tooltip keeps the full status")
 head:GetScript("OnLeave")(head)
 
--- Details line up under the quest's name (its status mark at 6, the name at 28)
-check(K.QUEST_DETAIL_X == 28 and select(4, head.text:GetPoint(1)) == 6 and head.status:GetPoint(1) == "LEFT",
-	"a quest's name starts at 28", K.QUEST_DETAIL_X)
+-- Details line up under the quest's name: the quests before it a step in, reward icons with the details
 UI.sections["q:DM:166"] = true
 UI:Refresh()
 local detailX, stepX, rewardX = {}, {}, {}
 local inDefias = false
 for _, e in ipairs(UI.entries) do
-	if e.kind == "qhead" then inDefias = e.data.quest.id == 166
-	elseif inDefias and e.kind == "qline" and e.data.status then stepX[14 + e.data.indent] = true
-	elseif inDefias and e.kind == "qline" then detailX[14 + e.data.indent] = true
-	elseif inDefias and e.kind == "item" then rewardX[e.data.indent] = true end
-end
-local function only(set, x) local n = 0; for k in pairs(set) do n = n + 1; if k ~= x then return false end end; return n > 0 end
-check(only(detailX, 28) and only(stepX, 42) and only(rewardX, 28),
-	"on the Quests tab: details at 28, the quests before it a step in (42), reward icons at 28")
-SlashCmdList.FOREVERLOOT("dungeons")
-UI:Select(dm)
-UI.sections["d:DM:quests"], UI.sections["d:DM:q:166"] = true, true
-UI:Refresh()
-detailX, rewardX, inDefias = {}, {}, false
-for _, e in ipairs(UI.entries) do
 	if e.kind == "quest" then inDefias = e.data.quest.id == 166
+	elseif inDefias and e.kind == "qline" and e.data.status then stepX[14 + e.data.indent] = true
 	elseif inDefias and e.kind == "qline" then detailX[14 + (e.data.indent or 0)] = true
 	elseif inDefias and e.kind == "item" then rewardX[e.data.indent] = true end
 end
-check(only(detailX, 28) and only(rewardX, 28), "and on the Dungeons tab")
+local function only(set, x) local n = 0; for k in pairs(set) do n = n + 1; if k ~= x then return false end end; return n > 0 end
+check(K.QUEST_DETAIL_X == 28 and only(detailX, 28) and only(stepX, 42) and only(rewardX, 28),
+	"details at 28, the quests before it a step in (42), reward icons at 28")
 reset()
 
--- "Quests you can do" stays near your level: the rest go under Later
+-- For You: the dungeons at your level, then the next few levels', then the rest
 MOCK.level = 20
-SlashCmdList.FOREVERLOOT("quests")
-UI:Select(UI.modes.quests.Entries()[1])
-local wings, laterAt = {}, nil
-for i, e in ipairs(entries("wing")) do
-	wings[#wings + 1] = e.data.text
-	if e.data.id == "t:later" then laterAt = i end
+SlashCmdList.FOREVERLOOT("you")
+local bands = UI.modes.home.Entries()
+local keys = {}
+for _, b in ipairs(bands) do keys[#keys + 1] = b.key end
+check(table.concat(keys, ",") == "now,next,later" and #listRows() == 3, "at 20 For You lists Now, Next and Later, no raids", table.concat(keys, ","))
+check(listRows()[1].sub:GetText():find("Level 20", 1, true) and listRows()[2].sub:GetText():find("Levels 21-28", 1, true),
+	"each row gives its levels", listRows()[2].sub:GetText())
+local function names(band)
+	UI:Select(band)
+	local out, fit = {}, true
+	for _, e in ipairs(entries("wing")) do out[#out + 1] = e.data.text end
+	return out
 end
-check(laterAt == #wings and not table.concat(wings, ","):find("Zul'Farrak", 1, true)
-	and not table.concat(wings, ","):find("Stratholme", 1, true), "at 20, Zul'Farrak and Stratholme aren't listed", table.concat(wings, ", "))
-local near, far = 0, 0
-for _, e in ipairs(entries("wing")) do
-	local d = ns.DungeonByKey[(e.data.id or ""):match("^t:(.+)$") or ""]
-	if d then
-		if d.minLevel > 28 then far = far + 1 end
-		near = near + tonumber((e.data.right or ""):match("^(%d+) quest") or 0)
-	end
+local now = names(bands[1])
+local nowText = table.concat(now, ",")
+check(#now > 0 and not nowText:find("Zul'Farrak", 1, true) and not nowText:find("Stratholme", 1, true),
+	"Now has no Zul'Farrak or Stratholme", nowText)
+local allFit = true
+for _, d in ipairs(ns.UIKit.DungeonPages()) do
+	local listed = false
+	for _, n in ipairs(now) do if n == d.name then listed = true end end
+	if listed ~= (d.minLevel <= 20 and d.maxLevel >= 20) then allFit = false end
 end
-local laterWing = entries("wing")[laterAt]
-check(far == 0 and laterWing.data.text == "Later" and UI:IsCollapsed("t:later") and laterWing.data.right:find("^%d+ quests?   ·   Levels "),
-	"they're under one collapsed Later section at the bottom", laterWing and laterWing.data.right)
-check(UI.header.meta:GetText():find("^" .. near .. " quests? in ") and listRows()[1].sub:GetText():find(tostring(near), 1, true),
-	"the header and the list count only the near ones", UI.header.meta:GetText() .. " / " .. near)
-UI.sections["t:later"] = true
+check(allFit, "Now is every dungeon whose levels hold yours")
+check(UI.header.name:GetText() == "At your level" and UI.header.meta:GetText():find("^Level 20   ·   %d+ dungeons"),
+	"its header says your level and counts them", UI.header.meta:GetText())
+local nextText = table.concat(names(bands[2]), ",")
+check(nextText:find("Razorfen Downs", 1, true) == nil and nextText:find("Scarlet Monastery", 1, true), "Next is the next few levels'", nextText)
+check(table.concat(names(bands[3]), ","):find("Zul'Farrak", 1, true), "Later has the rest")
+-- inside, the gear for you: each kept by My class's rules, none you've outgrown
+UI:Select(bands[1])
+openAll()
+local mine, notMine = 0, 0
+for _, e in ipairs(entries("item")) do
+	if K.ForYou(e.data.itemID) then mine = mine + 1 else notMine = notMine + 1 end
+end
+check(mine > 0 and notMine == 0, "each dungeon's gear is what's for you", mine .. " / " .. notMine)
+-- a wishlist item shows wherever it drops, first in its dungeon, and in the count
+local wantedID
+for _, e in ipairs(entries("item")) do if not wantedID then wantedID = e.data.itemID end end
+local lowWant
+for _, b in ipairs(ns.DungeonByKey.DM.bosses) do
+	for _, id in ipairs(b.loot) do if not lowWant and not K.ForYou(id) and K.Visible(id) then lowWant = id end end
+end
+UI:ToggleWanted(lowWant)
+openAll()
+local first = {}
+for i, e in ipairs(UI.entries) do
+	if e.kind == "item" and UI.entries[i - 1] and UI.entries[i - 1].kind == "wing" then first[UI.entries[i - 1].data.text] = e.data.itemID end
+end
+check(first["The Deadmines"] == lowWant and UI.header.meta:GetText():find("1 wanted", 1, true),
+	"a wanted item is listed first where it drops, and counted", UI.header.meta:GetText())
+UI:ToggleWanted(lowWant)
+-- the item's row goes to its boss
 UI:Refresh()
-local laterNames = {}
-for _, e in ipairs(entries("wing")) do laterNames[#laterNames + 1] = e.data.text end
-check(table.concat(laterNames, ","):find("Zul'Farrak", 1, true), "opening Later shows them, each collapsed", table.concat(laterNames, ", "))
+openAll()
+local gearEntry = entries("item")[1]
+UI.loot:ScrollTo(gearEntry.y)
+local gearRow
+for _, w in ipairs(painted("item")) do if w.entry == gearEntry.data then gearRow = w end end
+local gearPlace = gearEntry.data.place
+gearRow:Click()
+check(UI.mode == "instances" and (UI.current == gearPlace.instance or UI.current.parent == gearPlace.instance),
+	"clicking gear on For You opens it on its boss", UI.current and UI.current.name)
+UI:GoBack()
+check(UI.mode == "home", "and Back returns")
+-- each dungeon ends with a line to its page
+local open
+for _, e in ipairs(entries("qline")) do if (e.data.text or ""):find("^Open ") and not open then open = e end end
+check(open and open.data.click, "each dungeon has a line to its page")
+open.data.click()
+check(UI.mode == "instances" and UI.current and UI.current.name == open.data.tipTitle, "which opens it", UI.current and UI.current.name)
+-- raids from 50
+MOCK.level = 52
+UI:SetMode("home")
+UI:BuildList()
+local last = UI.modes.home.Entries()[#UI.modes.home.Entries()]
+check(last.key == "raids", "from 50 there's a Raids page")
+UI:Select(last)
+check(UI.header.name:GetText() == "Raids" and #entries("wing") == #ns.Raids, "with every raid", #entries("wing"))
+-- the spec
+ns.char.filters.spec = nil
+UI:Select(UI.modes.home.Entries()[1])
+check(UI.header.note:GetText():find("Pick your spec", 1, true), "with no spec picked, the header says to pick one")
 reset()
 
--- Quests search shows the rewards that matched
-SlashCmdList.FOREVERLOOT("quests")
+-- A search shows a quest's rewards that matched, under the quest
+SlashCmdList.FOREVERLOOT("dungeons")
 UI.searchBox:Type("gloves")
 openAll()
-local underQuest, wrongSlot, lastWasQuest = 0, 0, false
+local underQuest, wrongSlot, rewards = 0, 0, 0
 for _, e in ipairs(UI.entries) do
 	if e.kind == "item" then
-		if e.data.indent == 33 then underQuest = underQuest + 1 end
-		if K.SearchInfo(e.data.itemID).slot ~= "hands" then wrongSlot = wrongSlot + 1 end
+		if e.data.place and e.data.place.quest then
+			rewards = rewards + 1
+			if e.data.indent == 33 then underQuest = underQuest + 1 end
+			if K.SearchInfo(e.data.itemID).slot ~= "hands" then wrongSlot = wrongSlot + 1 end
+		end
 	end
 end
-check(underQuest > 0 and wrongSlot == 0 and underQuest == #entries("item"), "a reward search lists the gloves under each quest", underQuest)
+check(underQuest > 0 and wrongSlot == 0 and underQuest == rewards, "a reward search lists the gloves under each quest", underQuest)
 UI.searchBox:Type("gryan")
 openAll()
-check(#entries("qline") > 0 and #entries("item") == 0, "a quest found by its giver lists no rewards")
+check(#entries("qline") > 0 and #entries("item") == 0, "a quest found by its giver lists no rewards", #entries("item"))
 local reward = byID[166].choices[1]
 ns.Wishlist.Toggle(reward)
 UI.searchBox:Type("wanted")
@@ -3563,7 +3681,7 @@ check(dropMat and K.MaterialSource(dropMat) == s.boss.name .. ", " .. s.instance
 for k, v in pairs(saved.filters) do ns.char.filters[k] = v end
 MOCK.level, MOCK.classFile, MOCK.faction = saved.level, saved.class, saved.faction
 wipe(UI.sections)
-tab("dungeons"):Click()
+tab("instances"):Click()
 end)()
 
 ---------------------------------------------------------------- 1.17.0: a page per wing
@@ -3651,12 +3769,17 @@ UI:Select(sm.pages[2])
 UI:Select(ns.DungeonByKey.RFC)
 UI:OpenInstance(sm)
 check(UI.current == sm.pages[2], "Scarlet Monastery opens on the wing you last had open (the Library)", UI.current.name)
--- the Quests tab's Loot link too
-tab("quests"):Click()
-UI:Select(sm)
-check(UI.header.link:IsShown(), "the Quests tab has the dungeon whole, with its Loot link")
-UI.header.link:Click()
-check(UI.mode == "dungeons" and UI.current == sm.pages[2], "which opens the wing you last had open")
+-- a quest there (from For You, say) too, its quest open
+local smQuest
+for _, q in ipairs(sm.quests or {}) do
+	if not smQuest and q.id and ns.QuestOpenToMe(q) and ns.QuestStatus(q.id, q) ~= "other" then smQuest = q end
+end
+UI:SetMode("home")
+UI:OpenQuest(sm, smQuest.id)
+check(UI:Part() == "dungeons" and UI.current == sm.pages[2] and not UI:IsCollapsed("q:SM:" .. smQuest.id),
+	"a quest there opens on the wing you last had open, the quest open", UI.current.name)
+UI:GoBack()
+check(UI.mode == "home", "and Back returns")
 wipe(UI.backStack)
 
 -- inside, the window opens on the wing of the boss you last targeted or moused over
@@ -3686,7 +3809,7 @@ MOCK.Fire("PLAYER_ENTERING_WORLD")
 MOCK.level = level
 wipe(UI.sections)
 wipe(UI.backStack)
-tab("dungeons"):Click()
+tab("instances"):Click()
 end)()
 
 ---------------------------------------------------------------- globals

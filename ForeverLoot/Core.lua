@@ -82,7 +82,7 @@ end
 
 ----------------------------------------------------------------------
 -- Wing pages. A dungeon whose wings are runs of their own (Scarlet Monastery, Dire Maul,
--- Stratholme, Blackrock Spire) is a page per wing on the Dungeons tab, listed by the wing's levels.
+-- Stratholme, Blackrock Spire) is a page per wing on the Instances tab, listed by the wing's levels.
 -- A page reads like a dungeon of its own: its name, levels and bosses, plus the dungeon's trash,
 -- quests and your own recorded drops. Everything else (key, location, art, quests) is the dungeon's,
 -- so your loot, kills and section states stay filed under the dungeon. Raids keep one page.
@@ -226,7 +226,7 @@ local function Fresh()
 		cache.time, cache.me = now, nil
 		wipe(cache.status)
 		wipe(cache.chain)
-		wipe(cache.extra)   -- the Quests tab's own lists
+		wipe(cache.extra)   -- Quests.lua's and For You's own lists
 	end
 	return cache
 end
@@ -689,7 +689,7 @@ local charDefaults = {
 }
 
 -- What the window reopens on: its tab, and the page last open on each tab
-local PLACE_KEYS = { "mode", "lastDungeon", "lastRaid", "lastQuests", "lastSet", "lastPvP", "lastProfession" }
+local PLACE_KEYS = { "mode", "lastDungeon", "lastRaid", "lastInstance", "lastSet", "lastPvP", "lastGear", "lastProfession" }
 
 -- Each character keeps its own. A character's first login with this reads the account-wide ones
 -- once, so it opens where it did before.
@@ -906,7 +906,7 @@ function ns:PrintHelp()
 	local C = ns.COLORS
 	self:Print("commands")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl") .. "  open or close the loot window")
-	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl dungeons") .. ", " .. ns.Colorize(C.white, "/fl raids") .. ", " .. ns.Colorize(C.white, "/fl quests") .. ", " .. ns.Colorize(C.white, "/fl sets") .. ", " .. ns.Colorize(C.white, "/fl pvp") .. ", " .. ns.Colorize(C.white, "/fl professions") .. " or " .. ns.Colorize(C.white, "/fl wishlist") .. "  open that tab")
+	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl you") .. ", " .. ns.Colorize(C.white, "/fl dungeons") .. ", " .. ns.Colorize(C.white, "/fl raids") .. ", " .. ns.Colorize(C.white, "/fl sets") .. ", " .. ns.Colorize(C.white, "/fl pvp") .. ", " .. ns.Colorize(C.white, "/fl professions") .. " or " .. ns.Colorize(C.white, "/fl wishlist") .. "  open that tab or list")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl gloves") .. "  search the open tab for an item, slot, type, stat or material")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl strat") .. "  open a dungeon or raid by name")
 	DEFAULT_CHAT_FRAME:AddMessage("  " .. ns.Colorize(C.white, "/fl") .. " and a shift-clicked item  go to where it comes from")
@@ -953,6 +953,12 @@ SlashCmdList.FOREVERLOOT = function(msg)
 		wipe(ns.Group.members)
 		ns.UI:Refresh()
 		ns:Print("group sync is off: your wishlist stays private, and the group's isn't shown. Type /fl sync on to turn it back on.")
+	elseif msg == "you" or msg == "for you" or msg == "foryou" or msg == "home" or msg == "quests" or msg == "quest" then
+		ns.UI:ShowMode("home")
+	elseif msg == "instances" or msg == "instance" then
+		ns.UI:ShowMode("instances")
+	elseif msg == "gear" then
+		ns.UI:ShowMode("gear")
 	elseif msg == "dungeons" or msg == "dungeon" then
 		ns.UI:ShowMode("dungeons")
 	elseif msg == "raids" or msg == "raid" then
@@ -961,8 +967,6 @@ SlashCmdList.FOREVERLOOT = function(msg)
 		ns.UI:ShowMode("sets")
 	elseif msg == "pvp" or msg == "honor" then
 		ns.UI:ShowMode("pvp")
-	elseif msg == "quests" or msg == "quest" then
-		ns.UI:ShowMode("quests")
 	elseif msg == "tooltip" or msg == "tooltips" then
 		ns.db.tooltip = not ns.db.tooltip
 		ns:Print(ns.db.tooltip and "item tooltips show where each item comes from." or

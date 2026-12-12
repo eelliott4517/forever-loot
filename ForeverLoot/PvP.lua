@@ -3,7 +3,7 @@ local UI, K = ns.UI, ns.UIKit
 local C = ns.COLORS
 if not (UI and K and ns.PvP) then return end
 
--- The PvP tab: Forever's Premier PvP sets (Honor and Marks of Honor), the epic pieces the rank
+-- PvP gear, on the Gear tab: Forever's Premier PvP sets (Honor and Marks of Honor), the epic pieces the rank
 -- Seals turn them into, what each honor rank lets you buy, and what each battleground's
 -- quartermaster sells once you're Friendly or better with its faction. Your side's only, when the
 -- game says which. Data.lua's ns.PvP, from Wowhead's Forever vendor lists (tools/pvp.py).
@@ -140,11 +140,12 @@ local function AddVendor(ui, npcID, right)
 end
 
 ----------------------------------------------------------------------
--- The tab
+-- The PvP part of the Gear tab
 ----------------------------------------------------------------------
 local PvP = {
 	key = "pvp",
 	tab = "PvP",
+	heading = "PvP",
 	icon = "Interface\\Icons\\INV_BannerPVP_02",
 	listStyle = "icon",
 	allLabel = "All PvP gear",
@@ -328,4 +329,25 @@ function PvP.AddResults(ui, g)
 	for _, r in ipairs(g.rows) do ui:AddEntry("item", ITEM_H, r) end
 end
 
-UI:RegisterMode(PvP)
+-- The Gear tab: PvP's lists (a few), then the item sets (many). It opens on a set the first time.
+local Sets = K.SetsMode
+local parts = Sets and { PvP, Sets } or { PvP }
+UI:RegisterMode(K.Combined({
+	key = "gear",
+	tab = "Gear",
+	icon = "Interface\\Icons\\INV_Chest_Plate03",
+	listStyle = "icon",
+	allLabel = "All gear",
+	unit = "item",
+	groupUnit = "list",
+	searchHint = "Search gear, e.g. valor",
+	searchAbout = "The search looks at set names, PvP ranks and standings, and each item's name, slot, type and stats.",
+	noMatch = {
+		"No set piece or PvP item matches that.",
+		"Try a set name like valor, a slot like gloves, a standing like exalted, or a stat like agility.",
+	},
+	parts = parts,
+	partOf = function(e) return (Sets and e.pieces) and Sets or PvP end,
+	remember = "lastGear",
+	opens = Sets,
+}))

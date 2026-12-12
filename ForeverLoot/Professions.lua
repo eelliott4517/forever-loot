@@ -4,7 +4,7 @@ local C = ns.COLORS
 if not (UI and K and ns.Professions) then return end
 
 -- The Professions tab: every recipe in Forever with its materials, grouped by what it
--- makes, in the same list, search and filters as the Dungeons tab.
+-- makes, in the same list, search and filters as the Instances tab.
 
 local RECIPE_H = 40
 K.RECIPE_H = RECIPE_H

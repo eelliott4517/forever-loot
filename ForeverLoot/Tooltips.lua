@@ -40,7 +40,7 @@ end
 function ns.TooltipLines(itemID)
 	local sources = ns.SourcesOf(itemID)
 	if #sources == 0 then return nil end
-	-- Quests for the other faction, or another race or class, aren't a source for you, as on the Dungeons tab
+	-- Quests for the other faction, or another race or class, aren't a source for you, as on the Instances tab
 	local sorted = {}
 	for _, s in ipairs(sources) do
 		if not (s.kind == "quest" and not ns.QuestOpenToMe(s.quest)) and not (s.kind == "pvp" and not ns.PvPForMe(s.section)) then
